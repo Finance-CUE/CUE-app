@@ -2,7 +2,7 @@ CUE dashboard P5 test pass
 
 This build adds the finishing touches: speak an entry, read a receipt photo to fill an expense, keep logging without internet, and keep your amounts private.
 
-Install (Android only): open the APK link on your phone, tap Download, open the file, and allow "Install from this source" if Android asks. Install it over your current CUE: your account and data stay.
+Install (Android only): open the APK link on your phone, tap Download, open the file, and allow "Install from this source" if Android asks. Install it over your current CUE: your account and data stay. Settings › Apps › CUE should say version 1.2.5.
 
 Report each problem as: step number, what you did, what you saw, a screenshot or screen recording if possible.
 Amounts can be made up. CUE only records what you type; no real money moves.
