@@ -650,6 +650,12 @@ class LedgerRepository(MoneyRepository):
             prefer="resolution=merge-duplicates",
         )
 
+    # Delete account (sql/016) ------------------------------------------------------
+
+    async def delete_user_data(self, user_id: str) -> None:
+        """Every row the user saved, in a safe order. The login is deleted after this."""
+        await self._request("POST", "rpc/delete_user_data", json={"p_user": _uid(user_id)})
+
     async def _rpc(self, name: str, args: dict) -> dict | None:
         row = await self._request("POST", f"rpc/{name}", json=args)
         return row[0] if isinstance(row, list) and row else (row or None)

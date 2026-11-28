@@ -459,3 +459,41 @@ async def test_phone_owner_lookup():
 
     assert await store.phone_owner("+919876543210") == OTHER_ID
     assert seen[0].url.params["phone"] == "eq.+919876543210"
+
+
+# -- delete account ------------------------------------------------------------
+
+
+class _DeletingRepo:
+    def __init__(self, order: list[str]):
+        self.order = order
+
+    async def delete_user_data(self, user_id):
+        self.order.append(f"data:{user_id}")
+
+
+def test_delete_account_removes_data_then_the_login():
+    order: list[str] = []
+    auth = FakeAuth()
+
+    async def delete_user(user_id):
+        order.append(f"login:{user_id}")
+
+    auth.delete_user = delete_user
+    claims = {"sub": USER_ID, "user_metadata": {"full_name": "Asha Rao"}, "email": EMAIL}
+    with _client(auth, claims=claims) as c:
+        saved = app.state.money_repo
+        app.state.money_repo = _DeletingRepo(order)
+        try:
+            assert c.post("/api/v1/auth/delete-account", json={"confirm": "delete"}).status_code == 422
+            assert order == []  # nothing goes without typing DELETE exactly
+            r = c.post("/api/v1/auth/delete-account", json={"confirm": "DELETE"})
+        finally:
+            app.state.money_repo = saved
+    assert r.status_code == 204
+    assert order == [f"data:{USER_ID}", f"login:{USER_ID}"]
+
+
+def test_delete_account_needs_a_signed_in_user():
+    with _client(FakeAuth()) as c:
+        assert c.post("/api/v1/auth/delete-account", json={"confirm": "DELETE"}).status_code == 401
