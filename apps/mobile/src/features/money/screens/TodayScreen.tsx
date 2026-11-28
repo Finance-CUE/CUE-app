@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
+  Alert,
   RefreshControl,
   ScrollView,
   Text,
@@ -19,6 +20,10 @@ import { Fab } from '../components/ui';
 import { toISODate, weekDays, weekStartBack } from '../dates';
 import { useDues, useJars, useMonth, useNetWorth, useNetWorthHistory, useNote, useToday } from '../hooks';
 import { AskSheet } from '../insights/AskSheet';
+import { offlineLine } from '../offline/model';
+import { scanReceipt } from '../receipts/scan';
+import { suggestExpenseCategory } from '../quickAdd/model';
+import { useNetworkState } from 'expo-network';
 import { askAbout, draftTxn, insightsRoute } from '../insights/model';
 import type { AskDraft } from '../types';
 import { useJarFlows } from '../jars/useJarFlows';
@@ -31,7 +36,7 @@ import { AccountsCard } from '../today/AccountsCard';
 import { CashFlowCard } from '../today/CashFlowCard';
 import { GoalJarsCard } from '../today/GoalJarsCard';
 import { ComingUpCard } from '../today/ComingUpCard';
-import { helloLine, shortDay } from '../today/model';
+import { helloLine, shortDay, shortTime } from '../today/model';
 import { NetWorthCard } from '../today/NetWorthCard';
 import { NoteCard } from '../today/NoteCard';
 import { ThisMonthCard } from '../today/ThisMonthCard';
@@ -114,7 +119,28 @@ export function TodayScreen() {
   const shared = useSharedFlows({ accounts });
   const note = useNote(todayISO);
   // Ask CUE: from the header sparkle, Quick Add's chip, or a note (with its question).
-  const [asking, setAsking] = useState<{ query: string | null } | null>(null);
+  const [asking, setAsking] = useState<{ query: string | null; listen?: boolean } | null>(null);
+  // Attach receipt: read on the phone, then the expense form opens filled in (nothing saved yet).
+  const readReceiptFrom = async (source: 'camera' | 'library') => {
+    const scan = await scanReceipt(source);
+    if (!scan) return;
+    if ('error' in scan) {
+      Alert.alert("Couldn't read the receipt", scan.error);
+      return;
+    }
+    const { read, uri } = scan;
+    flows.openDraft(
+      draftTxn({
+        type: 'expense',
+        amount_paise: read.amountPaise ?? 0,
+        description: read.merchant,
+        category: read.merchant ? (suggestExpenseCategory(read.merchant) ?? undefined) : undefined,
+        occurred_on: read.date ?? todayISO,
+      }),
+      uri,
+    );
+  };
+  const online = useNetworkState().isInternetReachable !== false;
   const openDraft = (d: AskDraft) => {
     setAsking(null);
     if (d.type === 'lend' || d.type === 'borrow') {
@@ -133,6 +159,13 @@ export function TodayScreen() {
     onGroupExpense: () => shared.openGroupExpense(null),
     onSettlement: () => shared.openSettlement(null),
     onAsk: () => setAsking({ query: null }),
+    onVoice: () => setAsking({ query: null, listen: true }),
+    onReceipt: () =>
+      Alert.alert('Read a receipt', 'The photo stays on your phone. CUE reads the amount, shop and date to fill an expense.', [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Photos', onPress: () => void readReceiptFrom('library') },
+        { text: 'Camera', onPress: () => void readReceiptFrom('camera') },
+      ]),
     onSubscription: () => dueFlows.openAdd(),
     onGoalJar: () => jarFlows.openMove('add'),
   });
@@ -190,6 +223,13 @@ export function TodayScreen() {
           dueDates={dueDates}
           onAsk={() => setAsking({ query: null })}
         />
+        {online ? null : (
+          <View accessibilityLiveRegion="polite" style={{ backgroundColor: COLORS.track, borderRadius: 10, paddingVertical: 6, paddingHorizontal: 12 }}>
+            <Text style={{ fontFamily: FONT.medium, fontSize: 12.5, color: COLORS.text }}>
+              {offlineLine(netWorth.dataUpdatedAt || null, shortTime)}. New entries are saved on your phone and sync later.
+            </Text>
+          </View>
+        )}
         {isToday ? null : <PastDateBanner selected={selected} onBack={backToToday} />}
 
         {/* 2. Net worth */}
@@ -333,7 +373,13 @@ export function TodayScreen() {
       {dueFlows.elements}
       {jarFlows.elements}
       {shared.elements}
-      <AskSheet visible={asking !== null} initialQuery={asking?.query ?? null} onClose={() => setAsking(null)} onDraft={openDraft} />
+      <AskSheet
+        visible={asking !== null}
+        initialQuery={asking?.query ?? null}
+        listen={asking?.listen ?? false}
+        onClose={() => setAsking(null)}
+        onDraft={openDraft}
+      />
     </View>
   );
 }

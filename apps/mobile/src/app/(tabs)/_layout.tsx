@@ -8,6 +8,7 @@ import { applyArchetype, COLORS } from '@/features/money/palette';
 import { useArchetypeTheme } from '@/features/theme/useArchetypeTheme';
 import { useAuthStore } from '@/features/auth/store';
 import { TabBar } from '@/features/money/components/TabBar';
+import { OutboxSync } from '@/features/money/offline/OutboxSync';
 import { useNudgePlan, useSummary } from '@/features/money/hooks';
 import { syncNudgePlan, watchSubscriptionTaps } from '@/features/money/notifications';
 
@@ -83,6 +84,7 @@ export default function TabsLayout() {
 
   return (
     <Animated.View style={{ flex: 1, opacity: fade }}>
+    <OutboxSync />
     <Tabs
       key={slug ?? 'base'}
       tabBar={(props) => <TabBar {...props} />}

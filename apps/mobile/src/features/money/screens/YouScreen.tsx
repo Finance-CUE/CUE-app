@@ -10,9 +10,10 @@ import { Sparkline } from '../components/Sparkline';
 import { Card, ScreenHeader, ScreenScroll, SecondaryButton, useProfileAvatar } from '../components/ui';
 import { categoryLabel } from '../categories';
 import { startOfWeek, toISODate } from '../dates';
-import { useRupees } from '../privacy';
+import { usePrivacyStore, useRupees } from '../privacy';
 import { useNudgePlan, useNudges, useSaveNudges, useSpends, useToday, useTrend } from '../hooks';
 import { notificationsBlocked } from '../notifications';
+import { DeleteAccountSheet } from '../sheets/DeleteAccountSheet';
 import { weeklyReflection } from '../reflection';
 import type { Nudges, PlannedNudge } from '../types';
 
@@ -62,6 +63,9 @@ export function YouScreen() {
   // Masked while the eye toggle hides amounts.
   const formatRupees = useRupees();
   const theme = useDashboardTheme();
+  const startHidden = usePrivacyStore((s) => s.startHidden);
+  const [deleting, setDeleting] = useState(false);
+  const setStartHidden = usePrivacyStore((s) => s.setStartHidden);
   const router = useRouter();
   const user = useAuthStore((s) => s.user);
   const signOut = useAuthStore((s) => s.signOut);
@@ -183,6 +187,29 @@ export function YouScreen() {
         ))}
       </Card>
 
+      <Card>
+        <Text style={{ fontSize: 18, color: COLORS.text, marginBottom: 6, fontFamily: HEADING_FONT }}>Security</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 10 }}>
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontFamily: FONT.medium, fontSize: 15, color: COLORS.text }}>Start with amounts hidden</Text>
+            <Text style={{ fontFamily: FONT.regular, fontSize: 12, color: COLORS.muted }}>
+              Every time CUE opens, amounts show as ₹ ••••• until you tap the eye.
+            </Text>
+          </View>
+          <Switch
+            accessibilityLabel="Start with amounts hidden"
+            value={startHidden}
+            onValueChange={setStartHidden}
+            thumbColor={COLORS.white}
+            trackColor={{ true: theme.accent, false: COLORS.track }}
+            ios_backgroundColor={COLORS.track}
+          />
+        </View>
+        <Text style={{ fontFamily: FONT.regular, fontSize: 12, color: COLORS.muted }}>
+          While amounts are hidden, CUE's preview in your recent apps is covered, and screenshots are blocked on Android.
+        </Text>
+      </Card>
+
       <TouchableOpacity
         accessibilityRole="button"
         onPress={async () => {
@@ -192,6 +219,17 @@ export function YouScreen() {
         style={{ alignSelf: 'center', paddingVertical: 12 }}>
         <Text style={{ fontFamily: FONT.medium, fontSize: 15, color: COLORS.muted }}>Sign out</Text>
       </TouchableOpacity>
+      <TouchableOpacity accessibilityRole="button" onPress={() => setDeleting(true)} style={{ alignSelf: 'center', paddingVertical: 12 }}>
+        <Text style={{ fontFamily: FONT.semibold, fontSize: 15, color: COLORS.error }}>Delete account</Text>
+      </TouchableOpacity>
+      <DeleteAccountSheet
+        visible={deleting}
+        onClose={() => setDeleting(false)}
+        onDeleted={() => {
+          setDeleting(false);
+          router.replace('/');
+        }}
+      />
     </ScreenScroll>
   );
 }

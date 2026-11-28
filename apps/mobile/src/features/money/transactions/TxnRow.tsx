@@ -69,7 +69,12 @@ export function TxnRow({
           {row.subtitle}
         </Text>
       </View>
-      <Text style={{ fontFamily: FONT.semibold, fontSize: 14, color: tone[row.tone] }}>{row.amount}</Text>
+      <View style={{ alignItems: 'flex-end', gap: 2 }}>
+        <Text style={{ fontFamily: FONT.semibold, fontSize: 14, color: tone[row.tone] }}>{row.amount}</Text>
+        {(txn as { pending?: boolean }).pending ? (
+          <Text style={{ fontFamily: FONT.semibold, fontSize: 10.5, color: COLORS.muted }}>Will sync</Text>
+        ) : null}
+      </View>
     </TouchableOpacity>
   );
 }

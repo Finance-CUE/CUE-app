@@ -10,6 +10,8 @@ import { useRupees } from '../privacy';
 import { FormError, Sheet } from '../sheets/Sheet';
 import type { AskDraft, AskReply } from '../types';
 import { fillAmounts } from './model';
+import { MicIcon } from '../components/icons';
+import { useVoice } from '../voice/useVoice';
 
 const STARTERS = [
   'How much did I spend on food this month?',
@@ -26,12 +28,15 @@ const STARTERS = [
 export function AskSheet({
   visible,
   initialQuery,
+  listen = false,
   onClose,
   onDraft,
 }: {
   visible: boolean;
   /** A question to ask straight away (from a note's Ask CUE). */
   initialQuery: string | null;
+  /** Voice entry: start listening as soon as the sheet opens. */
+  listen?: boolean;
   onClose: () => void;
   onDraft: (draft: AskDraft) => void;
 }) {
@@ -53,14 +58,20 @@ export function AskSheet({
     }
   };
 
+  const voice = useVoice((text) => void send(text));
+
   useEffect(() => {
-    if (!visible) return;
+    if (!visible) {
+      voice.stop();
+      return;
+    }
     setReply(null);
     setError(null);
     setQuery(initialQuery ?? '');
     if (initialQuery) void send(initialQuery);
+    else if (listen) void voice.start();
     // Only when the sheet opens.
-  }, [visible, initialQuery]);
+  }, [visible, initialQuery, listen]);
 
   const chips = reply?.suggestions.length ? reply.suggestions : reply ? [] : STARTERS;
   return (
@@ -90,6 +101,13 @@ export function AskSheet({
         />
         <TouchableOpacity
           accessibilityRole="button"
+          accessibilityLabel={voice.listening ? 'Stop listening' : 'Speak instead'}
+          onPress={() => (voice.listening ? voice.stop() : void voice.start())}
+          style={{ minWidth: 44, minHeight: 48, alignItems: 'center', justifyContent: 'center' }}>
+          <MicIcon color={voice.listening ? COLORS.error : ROLES.accent} size={20} />
+        </TouchableOpacity>
+        <TouchableOpacity
+          accessibilityRole="button"
           accessibilityLabel="Send"
           onPress={() => void send(query)}
           disabled={ask.isPending}
@@ -97,7 +115,12 @@ export function AskSheet({
           <Text style={{ fontFamily: FONT.semibold, fontSize: 14, color: ROLES.accent }}>{ask.isPending ? '…' : 'Ask'}</Text>
         </TouchableOpacity>
       </View>
-      <FormError message={error} />
+      {voice.listening ? (
+        <Text accessibilityLiveRegion="polite" style={{ fontFamily: FONT.medium, fontSize: 13, color: ROLES.accent }}>
+          Listening… {voice.partial}
+        </Text>
+      ) : null}
+      <FormError message={error ?? voice.error} />
 
       {reply ? (
         <View style={{ backgroundColor: ROLES.noteSoft, borderRadius: 14, padding: 14, gap: 6 }}>

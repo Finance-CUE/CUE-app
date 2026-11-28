@@ -21,6 +21,7 @@ import { AppProviders } from '@/providers/AppProviders';
 import { useAuthStore } from '@/features/auth/store';
 import { useAssessmentStore } from '@/features/assessment/store';
 import { usePrivacyStore } from '@/features/money/privacy';
+import { PrivacyShield } from '@/features/money/components/PrivacyShield';
 import { FONT_ASSETS } from '@/features/theme/fonts';
 
 const CUE_BACKGROUND = '#FAF7F2';
@@ -63,6 +64,7 @@ export default function RootLayout() {
           <StatusBar style="dark" />
 
           <AnimatedSplashOverlay />
+          <PrivacyShield />
 
           <Stack
             screenOptions={{

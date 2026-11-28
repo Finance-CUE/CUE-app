@@ -1,5 +1,6 @@
 import { type Href, router } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
+import { Image } from 'expo-image';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, Text, View } from 'react-native';
 
 import { COLORS, FONT } from '@/features/money/palette';
@@ -13,6 +14,8 @@ import { type QuickAddChoice, QuickAddSheet, type Saved, type Seed } from '../qu
 import { FormError, Sheet } from '../sheets/Sheet';
 import { UpdateBalanceSheet } from '../sheets/UpdateBalanceSheet';
 import { CategoryFixSheet } from '../insights/CategoryFixSheet';
+import { useOutbox } from '../offline/outbox';
+import { receiptFor } from '../receipts/store';
 import type { Account, LedgerTxn } from '../types';
 import { canDuplicate, deleteQuestion, isDeletable, isEditable, rowFor } from './model';
 
@@ -35,6 +38,8 @@ export function useTxnFlows({
   onGroupExpense,
   onSettlement,
   onAsk,
+  onVoice,
+  onReceipt,
   onSubscription = () => {},
   onGoalJar,
 }: {
@@ -44,6 +49,8 @@ export function useTxnFlows({
   onGroupExpense?: () => void;
   onSettlement?: () => void;
   onAsk?: () => void;
+  onVoice?: () => void;
+  onReceipt?: () => void;
   onSubscription?: () => void;
   onGoalJar?: () => void;
 }) {
@@ -60,6 +67,11 @@ export function useTxnFlows({
   const openQuick = (kind: QuickAddChoice, account: string | null = null) =>
     setOpen({ name: 'quick', kind, account, seed: null });
   const openTxn = (txn: LedgerTxn) => {
+    // Waiting to sync: there is nothing on the server to open yet.
+    if ((txn as { pending?: boolean }).pending) {
+      setToast({ id: `pending:${Date.now()}`, text: 'Saved on this phone. It syncs when you are back online.' });
+      return;
+    }
     // A group row is changed in its group: the expense editor opens there.
     if (txn.group_id) {
       router.push(
@@ -73,7 +85,15 @@ export function useTxnFlows({
   const openBalance = (account: string | null, reconcile = false) => setOpen({ name: 'balance', account, reconcile });
 
   // "Expense saved · Undo", plus the low-balance note when an account went below ₹0.
-  const onSaved = ({ txn, kind, lowNote, accountId, edited, scheduledFor }: Saved) => {
+  const onSaved = ({ txn, kind, lowNote, accountId, edited, scheduledFor, queued }: Saved) => {
+    if (txn && queued) {
+      setToast({
+        id: `queued:${txn.client_key}:${Date.now()}`,
+        text: `${savedLabel(kind)} on this phone · will sync`,
+        action: { label: 'Undo', onPress: () => useOutbox.getState().remove(txn.client_key) },
+      });
+      return;
+    }
     if (!txn) {
       // A future date became a scheduled payment: nothing was spent, so there is nothing to undo here.
       setToast({ id: `scheduled:${Date.now()}`, text: `${scheduledLabel(scheduledFor ?? '')} · see Coming up` });
@@ -140,6 +160,22 @@ export function useTxnFlows({
               }
             : undefined
         }
+        onVoice={
+          onVoice
+            ? () => {
+                close();
+                onVoice();
+              }
+            : undefined
+        }
+        onReceipt={
+          onReceipt
+            ? () => {
+                close();
+                onReceipt();
+              }
+            : undefined
+        }
         onAsk={
           onAsk
             ? () => {
@@ -198,7 +234,8 @@ export function useTxnFlows({
   /** Long-press a row: change its category, and maybe remember it for the merchant. */
   const fixCategory = (txn: LedgerTxn) => setOpen({ name: 'category', txn });
   /** Ask CUE's filled form: Quick Add opens with it, waiting for Save. */
-  const openDraft = (txn: LedgerTxn) => setOpen({ name: 'quick', kind: null, account: null, seed: { mode: 'draft', txn } });
+  const openDraft = (txn: LedgerTxn, receiptUri?: string) =>
+    setOpen({ name: 'quick', kind: null, account: null, seed: { mode: 'draft', txn, ...(receiptUri ? { receiptUri } : {}) } });
   return { openQuick, openTxn, openBalance, openDraft, fixCategory, anyOpen: open !== null, elements };
 }
 
@@ -223,6 +260,13 @@ function TransactionSheet({
   onDelete: (t: LedgerTxn) => void;
 }) {
   const formatRupees = useRupees();
+  const [receipt, setReceipt] = useState<string | null>(null);
+  const [showReceipt, setShowReceipt] = useState(false);
+  useEffect(() => {
+    setReceipt(null);
+    setShowReceipt(false);
+    if (txn) void receiptFor(txn.id).then(setReceipt);
+  }, [txn]);
   if (!txn) return null;
   const row = rowFor(txn, accounts, formatRupees);
   const name = (id: string | null) => (id ? (accounts.get(id)?.name ?? 'An archived account') : null);
@@ -256,6 +300,13 @@ function TransactionSheet({
         <Text style={{ fontFamily: FONT.medium, fontSize: 13, color: COLORS.muted }}>
           To correct an opening balance, use Update balance. History is never rewritten.
         </Text>
+      ) : null}
+      {receipt ? (
+        showReceipt ? (
+          <Image source={{ uri: receipt }} style={{ width: '100%', height: 320, borderRadius: 12 }} contentFit="contain" accessibilityLabel="Receipt photo" />
+        ) : (
+          <SecondaryButton label="View receipt (on this phone)" onPress={() => setShowReceipt(true)} />
+        )
       ) : null}
       <FormError message={error} />
       {isEditable(txn) ? <PrimaryButton label="Edit" onPress={() => onEdit(txn)} /> : null}

@@ -3,14 +3,17 @@ import { Alert, Text, TextInput, TouchableOpacity, View } from 'react-native';
 
 import { COLORS, HEADING_FONT, FONT, useDashboardTheme } from '@/features/money/palette';
 import { newClientKey } from '../accounts';
-import { ClockIcon, InIcon, KhataIcon, OutIcon, RupeeIcon, SavingsIcon, SparkleIcon, SwapIcon } from '../components/icons';
+import { CameraIcon, ClockIcon, InIcon, KhataIcon, MicIcon, OutIcon, RupeeIcon, SavingsIcon, SparkleIcon, SwapIcon } from '../components/icons';
 import { ChipRow, PrimaryButton, TextField } from '../components/ui';
 import { daysBefore, parseDisplayDate, toDisplayDate, toISODate } from '../dates';
 import { formatRupees as plainRupees, paiseToInput, parseRupeesToPaise } from '../format';
 import { useAddScheduled, useAddTransaction, useMerchantCategories, useTransactions, useUpdateTransaction } from '../hooks';
 import { learnedCategory } from '../insights/merchant';
 import { useRupees } from '../privacy';
-import type { Account, LedgerTxn } from '../types';
+import type { Account, EntryInput, LedgerTxn } from '../types';
+import { canQueue, isOffline, pendingTxn } from '../offline/model';
+import { useOutbox } from '../offline/outbox';
+import { rememberReceipt } from '../receipts/store';
 import { FieldError, FormError, Sheet, useGuardedSubmit } from '../sheets/Sheet';
 import {
   categoryName,
@@ -42,10 +45,12 @@ export type Saved = {
   edited: boolean;
   /** A future date: saved as a scheduled payment due then, not as an entry. */
   scheduledFor?: string;
+  /** No connection: saved on the phone, to sync later ("Will sync"). */
+  queued?: boolean;
 };
 /** edit: change an entry. duplicate: a new one like it, dated today's selection. draft: Ask CUE's
  * filled form, keeping its date; nothing is saved until Save. */
-export type Seed = { mode: 'edit' | 'duplicate' | 'draft'; txn: LedgerTxn };
+export type Seed = { mode: 'edit' | 'duplicate' | 'draft'; txn: LedgerTxn; /** A receipt photo on this phone (never uploaded). */ receiptUri?: string };
 
 const TITLES: Record<EntryKind, string> = { expense: 'Expense', income: 'Income', transfer: 'Transfer' };
 const SAVE_ERROR = 'Not saved. Check your connection and try again.';
@@ -76,6 +81,8 @@ export function QuickAddSheet({
   onGroupExpense,
   onSettlement,
   onAsk,
+  onVoice,
+  onReceipt,
   onSubscription,
   onGoalJar,
 }: {
@@ -95,8 +102,10 @@ export function QuickAddSheet({
   /** P3: Group Expense and Settlement tiles; hidden when not given. */
   onGroupExpense?: () => void;
   onSettlement?: () => void;
-  /** The Ask CUE chip under the grid (spec Quick Add secondary row). */
+  /** The chips under the grid (spec Quick Add secondary row): Voice entry, Ask CUE, Attach receipt. */
   onAsk?: () => void;
+  onVoice?: () => void;
+  onReceipt?: () => void;
   onSubscription: () => void;
   /** The Goal Jar tile (P2); hidden when not given. */
   onGoalJar?: () => void;
@@ -123,8 +132,19 @@ export function QuickAddSheet({
   const update = useUpdateTransaction();
   const schedule = useAddScheduled();
   const editing = seed?.mode === 'edit' ? seed.txn : null;
+  const receiptUri = seed?.receiptUri ?? null;
   const mutation = editing ? update : create;
   const pending = mutation.isPending || schedule.isPending;
+  // Offline (spec section 7): a new entry that can't reach the server waits on the phone.
+  const createOrQueue = async (input: EntryInput): Promise<LedgerTxn> => {
+    try {
+      return await create.mutateAsync(input);
+    } catch (err) {
+      if (!isOffline(err) || !canQueue(input)) throw err;
+      useOutbox.getState().add(input);
+      return pendingTxn({ input, queuedAt: new Date().toISOString() });
+    }
+  };
   const { run, error } = useGuardedSubmit(visible, SAVE_ERROR);
 
   // A year of entries, for smart defaults and the last account used per type.
@@ -245,7 +265,7 @@ export function QuickAddSheet({
               note: note.trim() || null,
               occurred_on: date,
             })
-          : await create.mutateAsync({
+          : await createOrQueue({
               client_key: clientKey,
               type: kind,
               amount_paise: paise,
@@ -259,7 +279,11 @@ export function QuickAddSheet({
             });
       },
       () => {
-        if (saved.current) onSaved({ txn: saved.current, kind, lowNote, accountId, edited: Boolean(editing) });
+        if (saved.current) {
+          const queued = Boolean((saved.current as { pending?: boolean }).pending);
+          onSaved({ txn: saved.current, kind, lowNote: queued ? null : lowNote, accountId, edited: Boolean(editing), queued });
+          if (receiptUri && !queued) void rememberReceipt(saved.current.id, receiptUri);
+        }
         onClose();
       },
     );
@@ -279,15 +303,11 @@ export function QuickAddSheet({
           {onGroupExpense ? <Tile label="Group Expense" icon={<KhataIcon color={theme.accentText} />} onPress={onGroupExpense} /> : null}
           {onSettlement ? <Tile label="Settlement" icon={<SwapIcon color={theme.accentText} />} onPress={onSettlement} /> : null}
         </View>
-        {onAsk ? (
-          <TouchableOpacity
-            accessibilityRole="button"
-            onPress={onAsk}
-            style={{ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 36, paddingHorizontal: 12, borderRadius: 18, backgroundColor: theme.tint }}>
-            <SparkleIcon color={theme.accentText} size={16} />
-            <Text style={{ fontFamily: FONT.semibold, fontSize: 13, color: theme.accentText }}>Ask CUE</Text>
-          </TouchableOpacity>
-        ) : null}
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          {onVoice ? <SmallChip label="Voice entry" icon={<MicIcon color={theme.accentText} size={16} />} onPress={onVoice} /> : null}
+          {onAsk ? <SmallChip label="Ask CUE" icon={<SparkleIcon color={theme.accentText} size={16} />} onPress={onAsk} /> : null}
+          {onReceipt ? <SmallChip label="Attach receipt" icon={<CameraIcon color={theme.accentText} size={16} />} onPress={onReceipt} /> : null}
+        </View>
         {open.length === 0 ? (
           <Text style={{ fontFamily: FONT.medium, fontSize: 13, color: COLORS.muted }}>Add an account on Today first, so CUE knows where the money is.</Text>
         ) : null}
@@ -463,6 +483,19 @@ function Chip({ label, onPress }: { label: string; onPress: () => void }) {
       accessibilityRole="button"
       onPress={onPress}
       style={{ minHeight: 36, paddingHorizontal: 14, borderRadius: 18, backgroundColor: theme.tint, justifyContent: 'center' }}>
+      <Text style={{ fontFamily: FONT.semibold, fontSize: 13, color: theme.accentText }}>{label}</Text>
+    </TouchableOpacity>
+  );
+}
+
+function SmallChip({ label, icon, onPress }: { label: string; icon: ReactNode; onPress: () => void }) {
+  const theme = useDashboardTheme();
+  return (
+    <TouchableOpacity
+      accessibilityRole="button"
+      onPress={onPress}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 36, paddingHorizontal: 12, borderRadius: 18, backgroundColor: theme.tint }}>
+      {icon}
       <Text style={{ fontFamily: FONT.semibold, fontSize: 13, color: theme.accentText }}>{label}</Text>
     </TouchableOpacity>
   );
