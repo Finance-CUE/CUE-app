@@ -49,6 +49,21 @@
         }
       ],
       "expo-font",
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "CUE uses the microphone only while you hold to speak an entry.",
+          "speechRecognitionPermission": "CUE turns what you say into an entry for you to check before saving.",
+          "androidSpeechServicePackages": ["com.google.android.googlequicksearchbox", "com.google.android.tts"]
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "CUE reads a receipt photo on your phone to fill in an entry. The photo is never uploaded.",
+          "cameraPermission": "CUE reads a receipt photo on your phone to fill in an entry. The photo is never uploaded."
+        }
+      ],
       "expo-secure-store",
       "expo-web-browser",
       "@react-native-google-signin/google-signin"
