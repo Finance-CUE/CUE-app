@@ -257,7 +257,7 @@ async def _expense_payload(
             people = [str(p) for p in data.participants]
             if not people or any(p not in live for p in people) or len(set(people)) != len(people):
                 raise ValueError("Choose the people sharing it.")
-            shares = G.equal_shares(data.amount_paise, people)
+            shares = G.equal_shares(data.amount_paise, people, str(data.paid_by))
         else:
             if any(k not in live for k in data.shares):
                 raise ValueError("Someone in the split isn't in this group.")

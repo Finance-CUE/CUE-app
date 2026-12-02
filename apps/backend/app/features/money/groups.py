@@ -34,12 +34,15 @@ class Settlement:
     amount_paise: int
 
 
-def equal_shares(amount_paise: int, members: list[str]) -> dict[str, int]:
-    """Split evenly; the leftover paise go one each to the first members, so the
-    shares always add up to the amount."""
+def equal_shares(amount_paise: int, members: list[str], payer: str | None = None) -> dict[str, int]:
+    """Split evenly so the shares always add up to the amount. The leftover paise
+    go to the payer when they share it (Khata spec: others never owe a fraction
+    more), otherwise one each to the first members."""
     if not members:
         raise ValueError("Choose at least one person to split with.")
     base, extra = divmod(amount_paise, len(members))
+    if payer in members:
+        return {m: base + (extra if m == payer else 0) for m in members}
     return {m: base + (1 if i < extra else 0) for i, m in enumerate(members)}
 
 
