@@ -36,7 +36,7 @@ test('splits match the server and validation sits under fields', () => {
   assert.deepEqual(validateExpense(base, '2026-11-16', fmt), {});
   assert.equal(validateExpense({ ...base, accountId: null }, '2026-11-16', fmt).account, 'Choose the account you paid from.');
   assert.equal(validateExpense({ ...base, paidBy: 'm', accountId: null }, '2026-11-16', fmt).account, undefined);
-  assert.equal(validateExpense({ ...base, split: 'exact', shares: { me: 1_000_00 } }, '2026-11-16', fmt).split, '₹2,000 still to split.');
+  assert.equal(validateExpense({ ...base, split: 'exact', shares: { me: 1_000_00 } }, '2026-11-16', fmt).split, '₹2,000 left to assign.');
   assert.equal(validateExpense({ ...base, participants: [] }, '2026-11-16', fmt).split, 'Choose the people sharing it.');
 });
 

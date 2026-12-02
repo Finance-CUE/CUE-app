@@ -53,7 +53,9 @@ function NetWorthBody() {
     return found.length === 1 ? () => router.push(`/account/${found[0].id}`) : undefined;
   };
   const opens = (label: string): (() => void) | undefined => {
-    if (label === 'Money lent' || label === 'Money borrowed') return () => router.push('/khata?tab=personal' as Href);
+    // Khata K1: People, filtered to that side.
+    if (label === 'Money lent') return () => router.push('/khata?tab=people&filter=owed' as Href);
+    if (label === 'Money borrowed') return () => router.push('/khata?tab=people&filter=owe' as Href);
     if (label === 'Owed to you in groups' || label === 'You owe in groups') return () => router.push('/khata?tab=groups' as Href);
     if (label === 'Bank accounts') return only((a) => a.kind === 'savings' || a.kind === 'current');
     if (label === 'Cash') return only((a) => a.kind === 'cash');

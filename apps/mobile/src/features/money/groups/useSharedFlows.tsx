@@ -3,8 +3,8 @@ import { Alert } from 'react-native';
 
 import { toErrorMessage } from '@/lib/api';
 import { Toast, type ToastMessage } from '../components/Toast';
-import { useGroups, useKhata, useSetGroupEntryDeleted } from '../hooks';
-import { personBalances } from '../khata';
+import { toISODate } from '../dates';
+import { useGroups, useKhataPeople, useSetGroupEntryDeleted, useToday } from '../hooks';
 import { KhataSheet } from '../sheets/KhataSheet';
 import type { Account, Direction, GroupDetail, GroupExpense } from '../types';
 import { GroupExpenseSheet } from './GroupExpenseSheet';
@@ -29,7 +29,8 @@ export function useSharedFlows({ accounts, onGroupCreated }: { accounts: Account
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const clearToast = useCallback(() => setToast(null), []);
   const groups = useGroups().data?.groups ?? [];
-  const people = personBalances(useKhata().data ?? []);
+  // One balance per person (Khata K1): the payment sheet reads the same figures as Khata.
+  const people = useKhataPeople(toISODate(useToday())).data?.people ?? [];
   const setDeleted = useSetGroupEntryDeleted();
   const close = () => setOpen(null);
   const done = (text: string) => setToast({ id: `shared:${Date.now()}`, text });

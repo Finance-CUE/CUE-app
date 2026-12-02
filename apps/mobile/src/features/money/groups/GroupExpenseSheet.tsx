@@ -11,7 +11,7 @@ import { useRupees } from '../privacy';
 import { EXPENSE_CATEGORIES, suggestExpenseCategory } from '../quickAdd/model';
 import { FieldError, FormError, Sheet, useGuardedSubmit } from '../sheets/Sheet';
 import type { Account, Group, GroupExpense } from '../types';
-import { equalShares, exactLeft, validateExpense } from './model';
+import { assignLine, equalShares, validateExpense } from './model';
 
 type When = 'today' | 'yesterday' | 'other';
 const WHEN: { value: When; label: string }[] = [
@@ -105,7 +105,7 @@ export function GroupExpenseSheet({
   const paise = parseRupeesToPaise(amount);
   const shares: Record<string, number> =
     split === 'equal'
-      ? equalShares(paise ?? 0, participants)
+      ? equalShares(paise ?? 0, participants, paidBy)
       : Object.fromEntries(Object.entries(shareText).map(([k, v]) => [k, parseRupeesToPaise(v) ?? 0]).filter(([, v]) => (v as number) > 0));
   const date = when === 'today' ? todayISO : when === 'yesterday' ? daysBefore(new Date(), 1) : parseDisplayDate(otherDate);
   const chosenCategory = category ?? suggestExpenseCategory(description) ?? 'other';
@@ -115,6 +115,8 @@ export function GroupExpenseSheet({
     formatRupees,
   );
   const show = (f: keyof typeof errors) => (tried ? errors[f] : undefined);
+  // By amounts (Khata K1): Save waits until every rupee is assigned, with the reason under it.
+  const unassigned = split === 'exact' && paise ? assignLine(paise, shares, formatRupees) : null;
 
   const close = () => {
     if (!expense && (description.trim() || amount.trim()) && !pending) {
@@ -166,7 +168,12 @@ export function GroupExpenseSheet({
       footer={
         <>
           <FormError message={error} />
-          <PrimaryButton label="Save" onPress={save} disabled={pending} loading={pending} />
+          <PrimaryButton label="Save" onPress={save} disabled={pending || unassigned !== null} loading={pending} />
+          {unassigned ? (
+            <Text style={{ textAlign: 'center', fontFamily: FONT.regular, fontSize: 12.5, color: COLORS.muted }}>
+              Save turns on when the amounts add up: {unassigned}.
+            </Text>
+          ) : null}
           {expense && onDelete ? (
             <Text
               accessibilityRole="button"
@@ -267,8 +274,8 @@ export function GroupExpenseSheet({
             </View>
           ))}
           {paise ? (
-            <Text style={{ fontFamily: FONT.regular, fontSize: 12.5, color: exactLeft(paise, shares) === 0 ? ROLES.positiveInk : COLORS.muted }}>
-              {exactLeft(paise, shares) === 0 ? 'Shares add up.' : `${formatRupees(Math.abs(exactLeft(paise, shares)))} ${exactLeft(paise, shares) > 0 ? 'left to split' : 'over the total'}`}
+            <Text style={{ fontFamily: FONT.medium, fontSize: 13, color: unassigned ? COLORS.text : ROLES.positiveInk }}>
+              {unassigned ?? 'Shares add up ✓'}
             </Text>
           ) : null}
         </View>

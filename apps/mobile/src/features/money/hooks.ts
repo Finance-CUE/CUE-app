@@ -131,6 +131,10 @@ export function useSlow(pending: boolean, ms = 6000): boolean {
 export const useKhata = () =>
   useQuery({ queryKey: ['money', 'khata'], queryFn: moneyApi.fetchKhata });
 
+/** Khata K1: one balance per person; the same figures as the net worth rows. */
+export const useKhataPeople = (today: string) =>
+  useQuery({ queryKey: ['money', 'khata-people', today], queryFn: () => moneyApi.fetchKhataPeople(today) });
+
 export const useTrend = (today: string) =>
   useQuery({ queryKey: ['money', 'trend', today], queryFn: () => moneyApi.fetchTrend(today) });
 

@@ -31,6 +31,44 @@ export type KhataEntry = {
   due_on?: string | null;
 };
 
+/** Khata K1: where part of a person's balance comes from. Positive: they owe you. */
+export type PersonPart = {
+  place: 'personal' | 'group';
+  group_id?: string | null;
+  group_name?: string | null;
+  group_icon?: string | null;
+  paise: number;
+};
+
+export type OpenEntry = {
+  id: string;
+  direction: Direction;
+  amount_paise: number;
+  outstanding_paise: number;
+  occurred_on: string;
+  due_on?: string | null;
+  note?: string | null;
+};
+
+/** One balance per person across personal Khata and every group. */
+export type KhataPerson = {
+  key: string;
+  name: string;
+  net_paise: number;
+  parts: PersonPart[];
+  entries: OpenEntry[];
+  due_on?: string | null;
+  since?: string | null;
+};
+
+export type KhataPeople = {
+  owed_to_you_paise: number;
+  owed_count: number;
+  you_owe_paise: number;
+  owe_count: number;
+  people: KhataPerson[];
+};
+
 export type TrendPoint = { date: string; balance_paise: number | null; spent_paise: number };
 
 export type StartingMoney = {

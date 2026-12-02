@@ -34,12 +34,23 @@ export function stepLine(detail: Pick<GroupDetail, 'members'>, step: { from_memb
   return `${from} ${verb} ${to === 'You' ? 'you' : to} ${fmt(step.amount_paise)}`;
 }
 
-/** Equal shares as the server splits them: the leftover paise go to the first people. */
-export function equalShares(amount: number, people: string[]): Record<string, number> {
+/**
+ * Equal shares as the server splits them: the leftover paise go to the payer
+ * when they share it (others never owe a fraction more), else to the first people.
+ */
+export function equalShares(amount: number, people: string[], payer?: string | null): Record<string, number> {
   if (people.length === 0) return {};
   const base = Math.floor(amount / people.length);
   const extra = amount - base * people.length;
+  if (payer && people.includes(payer)) return Object.fromEntries(people.map((p) => [p, base + (p === payer ? extra : 0)]));
   return Object.fromEntries(people.map((p, i) => [p, base + (i < extra ? 1 : 0)]));
+}
+
+/** "₹200 left to assign", "₹50 over the total", or null once the amounts add up. */
+export function assignLine(amount: number, shares: Record<string, number>, fmt: Fmt): string | null {
+  const left = exactLeft(amount, shares);
+  if (left === 0) return null;
+  return left > 0 ? `${fmt(left)} left to assign` : `${fmt(-left)} over the total`;
 }
 
 /** What exact shares still need to add up to the total (negative when over). */
@@ -70,7 +81,7 @@ export function validateExpense(f: ExpenseForm, today: string, fmt: Fmt): Expens
   if (f.split === 'equal' && f.participants.length === 0) e.split = 'Choose the people sharing it.';
   if (f.split === 'exact' && f.amountPaise) {
     const left = exactLeft(f.amountPaise, f.shares);
-    if (left > 0) e.split = `${fmt(left)} still to split.`;
+    if (left > 0) e.split = `${fmt(left)} left to assign.`;
     else if (left < 0) e.split = `The shares are ${fmt(-left)} over the total.`;
   }
   if (f.paidBy && f.paidBy === f.meId && !f.accountId) e.account = 'Choose the account you paid from.';

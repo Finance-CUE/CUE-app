@@ -12,6 +12,7 @@ import type {
   NetWorth,
   PaymentMethod,
   KhataEntry,
+  KhataPeople,
   KhataInput,
   MoneySummary,
   Nudges,
@@ -56,6 +57,10 @@ export async function fetchSummary(): Promise<MoneySummary> {
 export async function fetchKhata(): Promise<KhataEntry[]> {
   const result = await api.get<KhataEntry[]>('/money/khata');
   return result.data;
+}
+
+export async function fetchKhataPeople(today: string): Promise<KhataPeople> {
+  return (await api.get<KhataPeople>('/money/khata/people', { params: { today } })).data;
 }
 
 export async function addKhata(input: KhataInput): Promise<KhataEntry> {

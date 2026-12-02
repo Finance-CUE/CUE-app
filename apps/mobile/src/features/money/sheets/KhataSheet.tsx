@@ -5,6 +5,7 @@ import { Alert, Platform, Text } from 'react-native';
 import { COLORS, FONT } from '@/features/money/palette';
 
 import { defaultKhataAccount, khataAccounts, newClientKey } from '@/features/money/accounts';
+import { DateField } from '@/features/money/components/DateField';
 import { ChipRow, PrimaryButton, SecondaryButton, TextField } from '@/features/money/components/ui';
 import { daysBefore, parseDisplayDate, toDisplayDate, toISODate } from '@/features/money/dates';
 import { formatRupees, parseRupeesToPaise } from '@/features/money/format';
@@ -44,7 +45,8 @@ export function KhataSheet({
   const [direction, setDirection] = useState<Direction>(initialDirection);
   const [when, setWhen] = useState<When>('today');
   const [otherDate, setOtherDate] = useState('');
-  const [dueText, setDueText] = useState('');
+  // Picked from a calendar, never typed (Khata K1).
+  const [dueOn, setDueOn] = useState<string | null>(null);
   const [more, setMore] = useState(false);
   useEffect(() => {
     if (!visible) return;
@@ -81,13 +83,12 @@ export function KhataSheet({
   const name = person.trim();
   const todayISO = toISODate(new Date());
   const occurredOn = when === 'today' ? todayISO : when === 'yesterday' ? daysBefore(new Date(), 1) : parseDisplayDate(otherDate);
-  const dueOn = dueText.trim() ? parseDisplayDate(dueText) : null;
   const dateProblem = !occurredOn
     ? 'Enter the date as DD/MM/YYYY.'
     : occurredOn > todayISO
       ? "This can't be in the future."
-      : dueText.trim() && !dueOn
-        ? 'Enter the due date as DD/MM/YYYY.'
+      : dueOn && dueOn < occurredOn
+        ? 'The due date is before the day of the entry.'
         : null;
   const valid =
     name.length >= 1 && name.length <= 60 && paise !== null && paise > 0 && note.trim().length <= 120 && !dateProblem;
@@ -146,7 +147,7 @@ export function KhataSheet({
         setDirection(initialDirection);
         setWhen('today');
         setOtherDate('');
-        setDueText('');
+        setDueOn(null);
         setMore(false);
         setPerson('');
         setAmount('');
@@ -191,29 +192,34 @@ export function KhataSheet({
       ) : null}
       {more ? (
         <>
-          <TextField
-            label="Due date (optional, DD/MM/YYYY)"
-            value={dueText}
-            onChangeText={setDueText}
-            placeholder="DD/MM/YYYY"
-            keyboardType="numbers-and-punctuation"
-            maxLength={10}
-          />
+          <DateField label="Due date (optional)" value={dueOn} onChange={setDueOn} min={occurredOn ?? todayISO} optional />
           <TextField label="Note (optional)" value={note} onChangeText={setNote} maxLength={120} />
         </>
       ) : (
         <SecondaryButton label="More options" onPress={() => setMore(true)} />
       )}
-      {dateProblem && (when === 'other' || dueText.trim()) ? (
+      {dateProblem && (when === 'other' || dueOn) ? (
         <Text style={{ fontFamily: FONT.regular, fontSize: 11.5, color: COLORS.error }}>{dateProblem}</Text>
       ) : null}
       <Text style={{ fontFamily: FONT.regular, fontSize: 12.5, color: COLORS.muted }}>
-        {direction === 'lent'
-          ? 'Money leaves your account and is owed back to you, so your net worth stays the same.'
-          : 'Money arrives in your account and you owe it back, so your net worth stays the same.'}
+        {explainLine(direction, offered.find((a) => a.id === accountId)?.name ?? null, name, paise)}
       </Text>
       <FormError message={error} />
       <PrimaryButton label="Save" onPress={submit} disabled={!valid || mutation.isPending} loading={mutation.isPending} />
     </Sheet>
   );
+}
+
+/** The live line (Khata K1): "Cash goes down ₹2,000. Megha will owe you ₹2,000. Net worth stays the same." */
+function explainLine(direction: Direction, account: string | null, name: string, paise: number | null): string {
+  if (!paise || paise <= 0 || !name) {
+    return direction === 'lent'
+      ? 'Money leaves your account and is owed back to you, so your net worth stays the same.'
+      : 'Money arrives in your account and you owe it back, so your net worth stays the same.';
+  }
+  const amount = formatRupees(paise);
+  const where = account ?? 'Your account';
+  return direction === 'lent'
+    ? `${where} goes down ${amount}. ${name} will owe you ${amount}. Net worth stays the same.`
+    : `${where} goes up ${amount}. You'll owe ${name} ${amount}. Net worth stays the same.`;
 }
