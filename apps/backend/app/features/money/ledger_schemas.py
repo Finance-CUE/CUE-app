@@ -679,3 +679,50 @@ class MerchantCategoryOut(BaseModel):
     merchant: str
     kind: Literal["expense", "income"]
     category: str
+
+
+# Khata people (Khata spec K1) -------------------------------------------------------
+
+
+class PersonPartOut(BaseModel):
+    """Where some of a person's balance comes from. Positive: they owe the user."""
+
+    place: Literal["personal", "group"]
+    group_id: str | None = None
+    group_name: str | None = None
+    group_icon: str | None = None
+    paise: int
+
+
+class OpenEntryOut(BaseModel):
+    """An open personal lend or borrow with what is still owed after part payments."""
+
+    id: str
+    direction: Literal["lent", "borrowed"]
+    amount_paise: int
+    outstanding_paise: int
+    occurred_on: date
+    due_on: date | None = None
+    note: str | None = None
+
+
+class KhataPersonOut(BaseModel):
+    key: str
+    name: str
+    net_paise: int
+    parts: list[PersonPartOut]
+    entries: list[OpenEntryOut]
+    # The earliest due date among open entries on the side the person is on.
+    due_on: date | None = None
+    # The oldest open entry's date ("Since 26 Nov").
+    since: date | None = None
+
+
+class KhataPeopleOut(BaseModel):
+    """The Khata home tiles and the People list, from one balance per person."""
+
+    owed_to_you_paise: int
+    owed_count: int
+    you_owe_paise: int
+    owe_count: int
+    people: list[KhataPersonOut]

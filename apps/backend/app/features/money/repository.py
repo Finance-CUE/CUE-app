@@ -137,6 +137,10 @@ class MoneyRepository:
         rows = await self._list("khata_entries", user_id, "created_at.desc", settled_at="is.null")
         return [KhataEntry(**row) for row in rows]
 
+    async def list_khata_entries(self, user_id: str) -> list[dict]:
+        """Every entry, settled ones too: names people in the ledger's history."""
+        return await self._list("khata_entries", user_id, "created_at.asc")
+
     async def delete_khata(self, user_id: str, entry_id: str) -> bool:
         """Deleting the person record also deletes its ledger entries (cascade)."""
         return await self._delete("khata_entries", user_id, entry_id)

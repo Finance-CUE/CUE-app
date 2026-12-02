@@ -36,6 +36,7 @@ from app.features.money.ledger_schemas import (
     TransactionOut,
     TxnType,
 )
+from app.features.money.people_service import load_people_data, with_people
 from app.features.money.repository import MoneyConflictError
 from app.features.money.schemas import MAX_DATE, MIN_DATE
 
@@ -480,6 +481,8 @@ async def net_worth(request: Request, today: Today, user_id: UserId, repo: Repo)
     accounts = [to_ledger_account(r) for r in rows]
     balances = ledger.account_balances_on(accounts, txns, today)
     pos = ledger.position_on(accounts, txns, today)
+    # One balance per person (Khata K1): the rows match the Khata home tiles.
+    pos = with_people(pos, (await load_people_data(repo, user_id)).split(txns, today))
     jars = await _jar_money(repo, user_id)
     return NetWorthOut(
         **_position_out(pos, today).model_dump(),
@@ -500,4 +503,6 @@ async def position(
 ) -> PositionOut:
     """"Your position on <date>": the ledger as it stood at the end of that day."""
     rows, txns = await _load(repo, user_id)
-    return _position_out(ledger.position_on([to_ledger_account(r) for r in rows], txns, on), on)
+    pos = ledger.position_on([to_ledger_account(r) for r in rows], txns, on)
+    pos = with_people(pos, (await load_people_data(repo, user_id)).split(txns, on))
+    return _position_out(pos, on)

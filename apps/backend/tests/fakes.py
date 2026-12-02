@@ -269,6 +269,9 @@ class FakeLedger:
 
     # Groups (sql/014 put_group_expense, put_group_settlement, set_group_entry_deleted) ---
 
+    async def list_khata_entries(self, user_id):
+        return []  # FakeMoney keeps Khata entries
+
     async def list_groups(self, user_id):
         return [g for g in self.groups if g["user_id"] == user_id]
 
@@ -404,6 +407,12 @@ class FakeMoney(FakeLedger):
 
     async def list_open_khata(self, user_id):
         return [k for k in self.khata.get(user_id, []) if k.id not in self.settled]
+
+    async def list_khata_entries(self, user_id):
+        return [
+            {**k.model_dump(mode="json"), "settled_at": self.settled.get(k.id), "due_on": self.due.get(k.id)}
+            for k in self.khata.get(user_id, [])
+        ]
 
     async def add_khata_entry(self, user_id, data, client_key, account_id, on):
         existing = await self.get_by_client_key(user_id, client_key)
