@@ -101,6 +101,14 @@ export const useGroups = (enabled = true) =>
 export const useGroup = (id: string | null) =>
   useQuery({ queryKey: ['money', 'group', id], queryFn: () => moneyApi.fetchGroup(id ?? ''), enabled: id !== null });
 
+/** Khata K3: the group's Activity tab. */
+export const useGroupActivity = (id: string | null, enabled = true) =>
+  useQuery({
+    queryKey: ['money', 'group-activity', id],
+    queryFn: () => moneyApi.fetchGroupActivity(id ?? ''),
+    enabled: enabled && id !== null,
+  });
+
 export const useJars = (today: string) =>
   useQuery({ queryKey: ['money', 'jars', today], queryFn: () => moneyApi.fetchJars(today) });
 
@@ -180,6 +188,7 @@ export const useDismissNote = () => useMoneyMutation(moneyApi.dismissNote);
 export const useFixCategory = () => useMoneyMutation(moneyApi.fixCategory);
 export const useAskCue = () => useMutation({ mutationFn: moneyApi.askCue, retry: 0 });
 export const useSettlePerson = () => useMoneyMutation(moneyApi.settlePerson);
+export const useSendReminder = () => useMoneyMutation(moneyApi.sendReminder);
 export const useCreateGroup = () => useMoneyMutation(moneyApi.createGroup);
 export const useUpdateGroup = () => useMoneyMutation(moneyApi.updateGroup);
 export const useArchiveGroup = () => useMoneyMutation(moneyApi.archiveGroup);

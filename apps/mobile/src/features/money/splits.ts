@@ -3,6 +3,7 @@
  * and the words on a person's history. Pure: no React, so every sum and label
  * is unit-tested. The sums match the server's (splits.py, groups.py) to the paisa.
  */
+import { dayMonth } from './khata.ts';
 import type { HistoryItem, SplitMethod } from './types.ts';
 
 type Fmt = (paise: number) => string;
@@ -144,5 +145,10 @@ export function historyRow(h: HistoryItem, name: string, fmt: Fmt): HistoryRow {
         amount: fmt(h.amount_paise),
         tone: h.paid_by_me ? 'ink' : 'positive',
       };
+    case 'reminded': {
+      const tone = h.tone ? `${h.tone[0].toUpperCase()}${h.tone.slice(1)} message` : null;
+      const via = h.channel === 'sms' ? 'SMS' : h.channel === 'whatsapp' ? 'WhatsApp' : null;
+      return { title: `Reminded on ${dayMonth(h.occurred_on)}`, detail: [tone, via].filter(Boolean).join(' · '), amount: '', tone: 'soft' };
+    }
   }
 }

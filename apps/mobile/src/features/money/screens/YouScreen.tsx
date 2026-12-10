@@ -21,6 +21,7 @@ const NUDGE_ROWS: { key: keyof Nudges; title: string; subtitle: string }[] = [
   { key: 'pre_spend', title: 'Pre-spend pause', subtitle: 'Before unplanned spends' },
   { key: 'patterns', title: 'Pattern nudges', subtitle: "Only when there's enough evidence" },
   { key: 'weekly', title: 'Weekly reflection', subtitle: 'Sunday evenings' },
+  { key: 'khata', title: 'Khata reminders', subtitle: 'Due dates, and money open for a month' },
 ];
 
 /** "Next: Tue, 7:45 pm" for the soonest planned nudge of these kinds, in device local time. */
@@ -88,6 +89,7 @@ export function YouScreen() {
             reflection.topCategory ? ` · ${categoryLabel(reflection.topCategory)}` : ''
           }`
         : undefined,
+    khata: nextLabel(plan, ['khata']),
   };
   const save = useSaveNudges();
   const blocked = useNotificationsBlocked();

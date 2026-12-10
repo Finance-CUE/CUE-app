@@ -9,6 +9,7 @@ import { Card, PrimaryButton } from '../components/ui';
 import { formatDate, toISODate } from '../dates';
 import { useSharedFlows } from '../groups/useSharedFlows';
 import { useDeleteKhata, useNetWorth, usePerson, useToday } from '../hooks';
+import { localDay, remindedLabel } from '../k3';
 import { dayMonth, dueLine, overdueDays, personalOpen, personSentence, shortDay } from '../khata';
 import { DetailScreen, SignedIn } from '../month/parts';
 import { useRupees } from '../privacy';
@@ -28,7 +29,8 @@ export function PersonScreen({ name }: { name: string }) {
 /**
  * One person (Khata spec K2, Person screen): how much and why, what to do next
  * (they paid / I paid, lend more, borrow, split a bill), where the balance comes
- * from, and the whole history with the running personal balance.
+ * from, and the whole history with the running personal balance. K3: Remind on
+ * WhatsApp when they owe you.
  */
 function PersonBody({ name }: { name: string }) {
   // Masked while the eye toggle hides amounts; names and directions stay.
@@ -105,8 +107,14 @@ function PersonBody({ name }: { name: string }) {
 
       {canPay ? <PrimaryButton label={fromThem ? `${person.name} paid me` : `I paid ${person.name}`} onPress={() => pay(fromThem)} /> : null}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-        <LightButton label="Lend more" onPress={() => flows.openLend('lent', { person: person.name })} />
-        <LightButton label="Borrow" onPress={() => flows.openLend('borrowed', { person: person.name })} />
+        {fromThem ? (
+          <LightButton
+            label={(data.last_reminded_at && remindedLabel(localDay(data.last_reminded_at), today)) || 'Remind on WhatsApp'}
+            onPress={() => flows.openRemind(person)}
+          />
+        ) : null}
+        <LightButton label="Lend more" onPress={() => flows.openLend('lent', { person: person.name, known: true })} />
+        <LightButton label="Borrow" onPress={() => flows.openLend('borrowed', { person: person.name, known: true })} />
         <LightButton label={`Split with ${person.name}`} onPress={() => flows.openSplit({ person: person.name })} />
         {!canPay && personalOpen(person, !fromThem) > 0 ? (
           <LightButton label={fromThem ? `I paid ${person.name}` : `${person.name} paid me`} onPress={() => pay(!fromThem)} />

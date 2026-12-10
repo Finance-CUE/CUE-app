@@ -2,8 +2,10 @@ import { Text, TouchableOpacity, View } from 'react-native';
 
 import { COLORS, FONT, useDashboardTheme } from '@/features/money/palette';
 import { ChipRow, TextField } from '../components/ui';
+import { needsNameChoice } from '../k3';
 import { sharesWord, stepShare } from '../splits';
 import type { SplitMethod } from '../types';
+import { NameMatch } from './NameMatch';
 import { FieldError } from './Sheet';
 
 export type SplitState = {
@@ -13,9 +15,11 @@ export type SplitState = {
   theirShare: string;
   myWeight: number;
   theirWeight: number;
+  /** K3: the name the user said this is, when it matched people already in Khata. */
+  confirmed?: string | null;
 };
 
-export const EMPTY_SPLIT: SplitState = { person: '', paidByMe: true, method: 'equal', theirShare: '', myWeight: 1, theirWeight: 1 };
+export const EMPTY_SPLIT: SplitState = { person: '', paidByMe: true, method: 'equal', theirShare: '', myWeight: 1, theirWeight: 1, confirmed: null };
 
 const METHODS: { value: SplitMethod; label: string }[] = [
   { value: 'equal', label: 'Equally' },
@@ -56,14 +60,15 @@ export function SplitFields({
       {lockPerson ? null : (
         <>
           <TextField label="Split with" value={value.person} onChangeText={(person) => set({ person })} placeholder="Megha" maxLength={60} />
-          {offers.length > 0 ? (
+          <NameMatch typed={value.person} known={known} confirmed={value.confirmed ?? null} onChoose={(person) => set({ person, confirmed: person })} />
+          {offers.length > 0 && !needsNameChoice(value.person, known, value.confirmed) ? (
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: -6 }}>
               {offers.map((k) => (
                 <TouchableOpacity
                   key={k}
                   accessibilityRole="button"
                   accessibilityLabel={`Split with ${k}`}
-                  onPress={() => set({ person: k })}
+                  onPress={() => set({ person: k, confirmed: k })}
                   style={{ minHeight: 34, paddingHorizontal: 12, borderRadius: 17, backgroundColor: theme.tint, justifyContent: 'center' }}>
                   <Text style={{ fontFamily: FONT.semibold, fontSize: 13, color: theme.accentText }}>{k}</Text>
                 </TouchableOpacity>

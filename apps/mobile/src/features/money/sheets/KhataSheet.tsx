@@ -9,8 +9,10 @@ import { DateField } from '@/features/money/components/DateField';
 import { ChipRow, PrimaryButton, SecondaryButton, TextField } from '@/features/money/components/ui';
 import { daysBefore, parseDisplayDate, toDisplayDate, toISODate } from '@/features/money/dates';
 import { formatRupees, parseRupeesToPaise } from '@/features/money/format';
-import { useAccounts, useAddKhata, useSummary, useToday } from '@/features/money/hooks';
+import { useAccounts, useAddKhata, useKhataPeople, useSummary, useToday } from '@/features/money/hooks';
+import { needsNameChoice } from '@/features/money/k3';
 import type { Direction } from '@/features/money/types';
+import { NameMatch } from './NameMatch';
 import { FormError, Sheet, useGuardedSubmit } from './Sheet';
 
 const DIRECTIONS: { value: Direction; label: string }[] = [
@@ -40,7 +42,8 @@ export function KhataSheet({
   onClose: () => void;
   initialDirection?: Direction;
   /** Ask CUE's filled form: person, amount, account and date to check before saving. */
-  prefill?: { person?: string; amountPaise?: number; accountId?: string | null; occurredOn?: string } | null;
+  /** `known`: the person is someone already in Khata (opened from their screen), so no same-name prompt. */
+  prefill?: { person?: string; known?: boolean; amountPaise?: number; accountId?: string | null; occurredOn?: string } | null;
 }) {
   const [direction, setDirection] = useState<Direction>(initialDirection);
   const [when, setWhen] = useState<When>('today');
@@ -53,6 +56,7 @@ export function KhataSheet({
     setDirection(initialDirection);
     if (prefill) {
       if (prefill.person) setPerson(prefill.person);
+      if (prefill.person && prefill.known) setConfirmed(prefill.person);
       if (prefill.amountPaise) setAmount(String(prefill.amountPaise / 100));
       if (prefill.accountId) setPicked(prefill.accountId);
       if (prefill.occurredOn && prefill.occurredOn !== toISODate(new Date())) {
@@ -63,6 +67,8 @@ export function KhataSheet({
     // Only when the sheet opens.
   }, [visible, initialDirection]);
   const [person, setPerson] = useState('');
+  // K3: who the user said this is, when the name matched people already in Khata.
+  const [confirmed, setConfirmed] = useState<string | null>(null);
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
   const [contactsNote, setContactsNote] = useState<string | null>(null);
@@ -81,6 +87,8 @@ export function KhataSheet({
 
   const paise = parseRupeesToPaise(amount);
   const name = person.trim();
+  const known = (useKhataPeople(toISODate(useToday())).data?.people ?? []).map((p) => p.name);
+  const choosing = needsNameChoice(name, known, confirmed);
   const todayISO = toISODate(new Date());
   const occurredOn = when === 'today' ? todayISO : when === 'yesterday' ? daysBefore(new Date(), 1) : parseDisplayDate(otherDate);
   const dateProblem = !occurredOn
@@ -91,7 +99,7 @@ export function KhataSheet({
         ? 'The due date is before the day of the entry.'
         : null;
   const valid =
-    name.length >= 1 && name.length <= 60 && paise !== null && paise > 0 && note.trim().length <= 120 && !dateProblem;
+    name.length >= 1 && name.length <= 60 && paise !== null && paise > 0 && note.trim().length <= 120 && !dateProblem && !choosing;
 
   // Only the display name is kept; any failure falls back to typing the name.
   const pickContact = async () => {
@@ -150,6 +158,7 @@ export function KhataSheet({
         setDueOn(null);
         setMore(false);
         setPerson('');
+        setConfirmed(null);
         setAmount('');
         setNote('');
         setContactsNote(null);
@@ -164,6 +173,15 @@ export function KhataSheet({
     <Sheet visible={visible} onClose={onClose} title={direction === 'lent' ? 'Lend' : 'Borrow'}>
       <ChipRow options={DIRECTIONS} value={direction} onChange={setDirection} />
       <TextField label="Person" value={person} onChangeText={setPerson} maxLength={60} />
+      <NameMatch
+        typed={person}
+        known={known}
+        confirmed={confirmed}
+        onChoose={(n) => {
+          setPerson(n);
+          setConfirmed(n);
+        }}
+      />
       <SecondaryButton label="Pick from contacts" onPress={() => void pickContact()} />
       {contactsNote ? <Text style={{ fontFamily: FONT.medium, fontSize: 13, color: COLORS.muted }}>{contactsNote}</Text> : null}
       <TextField label="Amount" value={amount} onChangeText={setAmount} prefix="₹" keyboardType="decimal-pad" />

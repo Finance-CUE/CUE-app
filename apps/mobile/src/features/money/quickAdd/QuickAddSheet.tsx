@@ -17,8 +17,10 @@ import {
   useUpdateTransaction,
 } from '../hooks';
 import { learnedCategory } from '../insights/merchant';
+import { needsNameChoice } from '../k3';
 import { useRupees } from '../privacy';
 import type { Account, EntryInput, LedgerTxn, Split } from '../types';
+import { NAME_CHOICE_ERROR } from '../sheets/NameMatch';
 import { EMPTY_SPLIT, SplitFields, type SplitState } from '../sheets/SplitFields';
 import { splitErrors, splitLine, splitShares } from '../splits';
 import { canQueue, isOffline, pendingTxn } from '../offline/model';
@@ -230,6 +232,7 @@ export function QuickAddSheet({
     const se = splitErrors({ person: split.person, paidByMe: split.paidByMe, accountId, date }, todayISO);
     if (!split.paidByMe) delete errors.account;
     if (se.person) errors.person = se.person;
+    else if (needsNameChoice(split.person, known, split.confirmed)) errors.person = NAME_CHOICE_ERROR;
     if (se.account) errors.account = se.account;
     if (se.date) errors.date = se.date;
     if (shares && 'error' in shares) errors.split = shares.error;

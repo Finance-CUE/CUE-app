@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { type Href, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, Text, TouchableOpacity, View } from 'react-native';
 
 import { COLORS, FONT, HEADING_FONT, ROLES, useDashboardTheme } from '@/features/money/palette';
 import { Card, EmptyCard, Fab, Row, ScreenHeader, ScreenScroll, SectionHeader, useProfileAvatar } from '../components/ui';
@@ -74,18 +74,32 @@ export function KhataScreen() {
   // Khata K2: a person opens their own screen, with the whole history.
   const openPerson = (p: KhataPerson) => router.push(`/person/${encodeURIComponent(p.name)}` as Href);
 
+  // Khata K3: a long press on someone who owes you offers a reminder too.
+  const longPress = (p: KhataPerson, canPay: boolean) => {
+    if (p.net_paise <= 0) {
+      if (canPay) pay(p, false);
+      return;
+    }
+    Alert.alert(p.name, personSentence(p.name, p.net_paise, formatRupees), [
+      { text: 'Remind on WhatsApp', onPress: () => flows.openRemind(p) },
+      ...(canPay ? [{ text: 'Record a payment', onPress: () => pay(p, true) }] : []),
+      { text: 'Cancel', style: 'cancel' as const },
+    ]);
+  };
+
   const personRow = (p: KhataPerson) => {
     const sub = personSubline(p, today);
     const side = p.net_paise > 0;
     const canPay = p.net_paise !== 0 && personalOpen(p, side) > 0;
+    const hasMenu = side || canPay;
     return (
       <TouchableOpacity
         key={p.key}
         accessibilityRole="button"
         accessibilityLabel={`${personSentence(p.name, p.net_paise, formatRupees)}${sub ? `, ${sub.text}` : ''}`}
-        accessibilityHint={canPay ? 'Long press to record a payment' : undefined}
+        accessibilityHint={side ? 'Long press to remind or record a payment' : canPay ? 'Long press to record a payment' : undefined}
         onPress={() => openPerson(p)}
-        onLongPress={canPay ? () => pay(p, side) : undefined}
+        onLongPress={hasMenu ? () => longPress(p, canPay) : undefined}
         activeOpacity={0.7}
         style={{ minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 }}>
         <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: theme.tint, alignItems: 'center', justifyContent: 'center' }}>
@@ -98,6 +112,15 @@ export function KhataScreen() {
           {sub ? (
             <Text style={{ fontFamily: sub.overdue ? FONT.medium : FONT.regular, fontSize: 12.5, color: sub.overdue ? ROLES.attention : COLORS.muted }}>
               {sub.text}
+              {sub.overdue && side ? (
+                <Text
+                  accessibilityRole="button"
+                  accessibilityLabel={`Remind ${p.name}`}
+                  onPress={() => flows.openRemind(p)}
+                  style={{ fontFamily: FONT.semibold, color: theme.accentText }}>
+                  {'  ·  Remind'}
+                </Text>
+              ) : null}
             </Text>
           ) : null}
         </View>

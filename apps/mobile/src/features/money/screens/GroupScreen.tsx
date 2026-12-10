@@ -1,18 +1,21 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Switch, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, Linking, Share, Switch, Text, TouchableOpacity, View } from 'react-native';
 
 import { COLORS, FONT, ROLES, TYPE, useDashboardTheme } from '@/features/money/palette';
 import { toErrorMessage } from '@/lib/api';
 import { PrimaryButton, SecondaryButton } from '../components/ui';
 import { formatDate, toISODate } from '../dates';
+import { formatRupees as realRupees } from '../format';
 import { expenseMeta, memberLine, myBalanceLine, nameIn, stepLine } from '../groups/model';
 import { useSharedFlows } from '../groups/useSharedFlows';
-import { useArchiveGroup, useGroup, useNetWorth, useToday, useUpdateGroup } from '../hooks';
+import { useArchiveGroup, useGroup, useGroupActivity, useNetWorth, useToday, useUpdateGroup } from '../hooks';
+import { activityText, activityWhen, groupSummary, shareLinks } from '../k3';
 import { DetailScreen, Headline, SignedIn } from '../month/parts';
 import { useRupees } from '../privacy';
 import { CardError, EmptyState, GhostChip, Skeleton, TodayCard } from '../today/parts';
+import type { GroupDetail } from '../types';
 
 export function GroupScreen({ id }: { id: string }) {
   return (
@@ -25,6 +28,7 @@ export function GroupScreen({ id }: { id: string }) {
 /**
  * One group (spec P3): your balance, everyone's balance, who pays whom to settle
  * up, expenses and settlements. Add expense, Settle up, Edit group, Archive.
+ * K3: an Activity tab beside Expenses, and Share summary to WhatsApp.
  * Opened with ?expense=<id> from a transaction row, it opens that expense's editor.
  */
 function GroupBody({ id }: { id: string }) {
@@ -40,6 +44,8 @@ function GroupBody({ id }: { id: string }) {
   const update = useUpdateGroup();
   const theme = useDashboardTheme();
   const [refreshing, setRefreshing] = useState(false);
+  const [tab, setTab] = useState<'expenses' | 'activity'>('expenses');
+  const activity = useGroupActivity(id, tab === 'activity');
   const openedParam = useRef(false);
   const refresh = async () => {
     setRefreshing(true);
@@ -155,34 +161,72 @@ function GroupBody({ id }: { id: string }) {
         </TodayCard>
       ) : null}
 
-      <TodayCard title="Expenses">
-        {d.expenses.length === 0 ? (
-          <EmptyState text="Nothing shared yet." action="Add expense" onAction={() => flows.openGroupExpense(d.group.id)} />
-        ) : (
-          d.expenses.map((e) => (
-            <TouchableOpacity
-              key={e.id}
-              accessibilityRole="button"
-              onPress={() => flows.openGroupExpense(d.group.id, e)}
-              style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52 }}>
-              <View style={{ flex: 1, gap: 2 }}>
-                <Text style={{ fontFamily: FONT.semibold, fontSize: 13.5, color: COLORS.text }}>{e.description}</Text>
-                <Text style={{ ...TYPE.meta, color: COLORS.muted }}>
-                  {formatDate(e.occurred_on)} · {expenseMeta(d, e.paid_by, e.split, Object.keys(e.shares).length)}
-                </Text>
-              </View>
-              <View style={{ alignItems: 'flex-end' }}>
-                <Text style={{ ...TYPE.rowAmount, color: COLORS.text }}>{formatRupees(e.amount_paise)}</Text>
-                <Text style={{ ...TYPE.meta, color: COLORS.muted }}>
-                  {e.my_share_paise ? `Your share ${formatRupees(e.my_share_paise)}` : 'Not your share'}
-                </Text>
-              </View>
-            </TouchableOpacity>
-          ))
-        )}
-      </TodayCard>
+      <View style={{ flexDirection: 'row', backgroundColor: COLORS.card, borderRadius: 16, borderWidth: 1, borderColor: COLORS.cardBorder, padding: 4 }}>
+        {(['expenses', 'activity'] as const).map((t) => (
+          <TouchableOpacity
+            key={t}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: tab === t }}
+            onPress={() => setTab(t)}
+            style={{ flex: 1, minHeight: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: tab === t ? ROLES.accentSoft : 'transparent' }}>
+            <Text style={{ fontFamily: tab === t ? FONT.semibold : FONT.medium, fontSize: 14, color: tab === t ? ROLES.accent : COLORS.muted }}>
+              {t === 'expenses' ? 'Expenses' : 'Activity'}
+            </Text>
+          </TouchableOpacity>
+        ))}
+      </View>
 
-      {d.settlements.length ? (
+      {tab === 'activity' ? (
+        <TodayCard title="Activity">
+          {activity.data ? (
+            activity.data.length === 0 ? (
+              <Text style={{ fontFamily: FONT.medium, fontSize: 14, color: COLORS.muted }}>Nothing yet.</Text>
+            ) : (
+              activity.data.map((a, i) => (
+                <View key={`${a.at}:${a.subject_id ?? ''}:${i}`} style={{ gap: 2, paddingVertical: 8, minHeight: 48 }}>
+                  <Text style={{ fontFamily: FONT.medium, fontSize: 13.5, lineHeight: 19, color: COLORS.text }}>{activityText(a, d.members, formatRupees)}</Text>
+                  <Text style={{ ...TYPE.meta, color: COLORS.muted }}>{activityWhen(new Date(a.at))}</Text>
+                </View>
+              ))
+            )
+          ) : activity.isError ? (
+            <CardError message="Couldn't load the activity." onRetry={() => void activity.refetch()} />
+          ) : (
+            <Skeleton lines={[{ width: '90%', height: 18 }, { width: '70%', height: 18 }]} />
+          )}
+        </TodayCard>
+      ) : null}
+
+      {tab === 'expenses' ? (
+        <TodayCard title="Expenses">
+          {d.expenses.length === 0 ? (
+            <EmptyState text="Nothing shared yet." action="Add expense" onAction={() => flows.openGroupExpense(d.group.id)} />
+          ) : (
+            d.expenses.map((e) => (
+              <TouchableOpacity
+                key={e.id}
+                accessibilityRole="button"
+                onPress={() => flows.openGroupExpense(d.group.id, e)}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52 }}>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={{ fontFamily: FONT.semibold, fontSize: 13.5, color: COLORS.text }}>{e.description}</Text>
+                  <Text style={{ ...TYPE.meta, color: COLORS.muted }}>
+                    {formatDate(e.occurred_on)} · {expenseMeta(d, e.paid_by, e.split, Object.keys(e.shares).length)}
+                  </Text>
+                </View>
+                <View style={{ alignItems: 'flex-end' }}>
+                  <Text style={{ ...TYPE.rowAmount, color: COLORS.text }}>{formatRupees(e.amount_paise)}</Text>
+                  <Text style={{ ...TYPE.meta, color: COLORS.muted }}>
+                    {e.my_share_paise ? `Your share ${formatRupees(e.my_share_paise)}` : 'Not your share'}
+                  </Text>
+                </View>
+              </TouchableOpacity>
+            ))
+          )}
+        </TodayCard>
+      ) : null}
+
+      {tab === 'expenses' && d.settlements.length ? (
         <TodayCard title="Settlements">
           {d.settlements.map((s) => (
             <TouchableOpacity
@@ -209,6 +253,7 @@ function GroupBody({ id }: { id: string }) {
       ) : null}
 
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {d.expenses.length ? <GhostChip label="Share summary" onPress={() => void shareSummary(d)} /> : null}
         <GhostChip label="Edit group" onPress={() => flows.openGroupForm(d)} />
         <GhostChip label="Archive" onPress={confirmArchive} />
       </View>
@@ -218,4 +263,20 @@ function GroupBody({ id }: { id: string }) {
       </Text>
     </DetailScreen>
   );
+}
+
+
+/**
+ * Share summary (K3): total, each share and the Settle up payments, to WhatsApp's
+ * chat picker. Real amounts, even while they are hidden on screen: it is written
+ * to be sent. Without WhatsApp, the phone's share sheet.
+ */
+async function shareSummary(d: GroupDetail) {
+  const text = groupSummary(`${d.group.icon} ${d.group.name}`, d.members, d.expenses, d.settle_up, realRupees);
+  const links = shareLinks(text);
+  try {
+    await Linking.openURL(links.whatsapp);
+  } catch {
+    await Share.share({ message: text }).catch(() => undefined);
+  }
 }

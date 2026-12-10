@@ -43,6 +43,24 @@ export function watchSubscriptionTaps(onTap: () => void): () => void {
   return () => sub.remove();
 }
 
+/**
+ * Khata K3: calls onTap with the person's name for each tap on a Khata
+ * notification (including the one that cold-started the app).
+ */
+export function watchKhataTaps(onTap: (person: string) => void): () => void {
+  if (Platform.OS === 'web') return () => {};
+  const handle = (response: Notifications.NotificationResponse | null) => {
+    const request = response?.notification.request;
+    if (!request?.identifier.startsWith('khata:')) return;
+    const person = request.content.data?.person;
+    Notifications.clearLastNotificationResponse();
+    if (typeof person === 'string' && person) onTap(person);
+  };
+  handle(Notifications.getLastNotificationResponse());
+  const sub = Notifications.addNotificationResponseReceivedListener(handle);
+  return () => sub.remove();
+}
+
 /** Cancels scheduled nudges and clears delivered ones from the tray. */
 export function cancelAllNudges(): Promise<void> {
   if (Platform.OS === 'web') return Promise.resolve();
@@ -107,7 +125,7 @@ export function syncNudgePlan(plan: PlannedNudge[]): Promise<void> {
       // Inexact alarm (no SCHEDULE_EXACT_ALARM): Android may deliver a few minutes late.
       await Notifications.scheduleNotificationAsync({
         identifier: nudge.id,
-        content: { title: nudge.title, body: nudge.body },
+        content: { title: nudge.title, body: nudge.body, ...(nudge.person ? { data: { person: nudge.person } } : {}) },
         trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date, channelId: CHANNEL_ID },
       });
     }

@@ -10,7 +10,7 @@ import { useAuthStore } from '@/features/auth/store';
 import { TabBar } from '@/features/money/components/TabBar';
 import { OutboxSync } from '@/features/money/offline/OutboxSync';
 import { useNudgePlan, useSummary } from '@/features/money/hooks';
-import { syncNudgePlan, watchSubscriptionTaps } from '@/features/money/notifications';
+import { syncNudgePlan, watchKhataTaps, watchSubscriptionTaps } from '@/features/money/notifications';
 
 export default function TabsLayout() {
   const status = useAuthStore((state) => state.status);
@@ -54,6 +54,15 @@ export default function TabsLayout() {
       router.navigate('/today');
     });
   }, [status, queryClient]);
+
+  // Khata K3: a Khata notification opens that person's screen.
+  useEffect(() => {
+    if (status !== 'authenticated') return;
+    return watchKhataTaps((person) => {
+      if (router.canDismiss()) router.dismissAll();
+      router.push(`/person/${encodeURIComponent(person)}` as Href);
+    });
+  }, [status]);
 
   useEffect(() => {
     // A notification failure must never break the UI.

@@ -94,15 +94,19 @@ export type Nudges = {
   pre_spend: boolean;
   patterns: boolean;
   weekly: boolean;
+  /** Khata K3: due dates and money open for a month. */
+  khata?: boolean;
 };
 
 export type PlannedNudge = {
   id: string;
-  kind: 'pattern' | 'pre_spend' | 'spike' | 'weekly' | 'subscription';
+  kind: 'pattern' | 'pre_spend' | 'spike' | 'weekly' | 'subscription' | 'khata';
   title: string;
   body: string;
   /** ISO 8601 with the offset of the requested zone. */
   fire_at: string;
+  /** Khata notifications: whose screen a tap opens. */
+  person?: string | null;
 };
 
 export type KhataInput = {
@@ -590,7 +594,15 @@ export type Split = {
   created_at: string;
 };
 
-export type HistoryKind = 'lend' | 'borrow' | 'paid_you' | 'you_paid' | 'split' | 'group_expense' | 'group_settlement';
+export type HistoryKind =
+  | 'lend'
+  | 'borrow'
+  | 'paid_you'
+  | 'you_paid'
+  | 'split'
+  | 'group_expense'
+  | 'group_settlement'
+  | 'reminded';
 
 /** One row of a person's history. Numbers only: the app writes the words. */
 export type HistoryItem = {
@@ -613,6 +625,34 @@ export type HistoryItem = {
   group_name?: string | null;
   group_icon?: string | null;
   group_expense_id?: string | null;
+  /** Reminder rows (K3). */
+  tone?: ReminderTone | null;
+  channel?: ReminderChannel | null;
 };
 
-export type PersonDetail = { person: KhataPerson; history: HistoryItem[] };
+export type PersonDetail = {
+  person: KhataPerson;
+  history: HistoryItem[];
+  /** K3: the last reminder sent, and its tone (suggested next time). */
+  last_reminded_at?: string | null;
+  tone?: ReminderTone | null;
+};
+
+// Khata K3: reminders and group activity ------------------------------------------------
+
+export type ReminderTone = 'light' | 'clear' | 'group';
+export type ReminderChannel = 'whatsapp' | 'sms';
+export type ReminderInput = { person: string; tone: ReminderTone; channel: ReminderChannel };
+
+export type GroupActivity = {
+  at: string;
+  action: 'added' | 'edited' | 'deleted' | 'restored';
+  subject: 'expense' | 'settlement';
+  subject_id: string | null;
+  description: string | null;
+  amount_paise: number | null;
+  before_description: string | null;
+  before_amount_paise: number | null;
+  from_member: string | null;
+  to_member: string | null;
+};

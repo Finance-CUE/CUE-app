@@ -8,10 +8,12 @@ import { ChipRow, PrimaryButton, TextField } from '../components/ui';
 import { daysBefore, parseDisplayDate, toDisplayDate, toISODate } from '../dates';
 import { paiseToInput, parseRupeesToPaise } from '../format';
 import { useAddSplit, useEditSplit, useKhataPeople, useSetSplitDeleted, useSplit } from '../hooks';
+import { needsNameChoice } from '../k3';
 import { useRupees } from '../privacy';
 import { EXPENSE_CATEGORIES, suggestExpenseCategory } from '../quickAdd/model';
 import { splitErrors, splitLine, splitShares } from '../splits';
 import type { Account } from '../types';
+import { NAME_CHOICE_ERROR } from './NameMatch';
 import { FieldError, FormError, Sheet, useGuardedSubmit } from './Sheet';
 import { EMPTY_SPLIT, SplitFields, type SplitState } from './SplitFields';
 
@@ -92,8 +94,9 @@ export function SplitSheet({
             theirShare: paiseToInput(existing.their_share_paise),
             myWeight: existing.my_weight ?? 1,
             theirWeight: existing.their_weight ?? 1,
+            confirmed: existing.person,
           }
-        : { ...EMPTY_SPLIT, person: presetPerson ?? '' },
+        : { ...EMPTY_SPLIT, person: presetPerson ?? '', confirmed: presetPerson },
     );
     setTried(false);
     setClientKey(newClientKey());
@@ -108,6 +111,7 @@ export function SplitSheet({
   const errors: Partial<Record<'amount' | 'description' | 'person' | 'account' | 'date' | 'split', string>> = {
     ...splitErrors({ person: split.person, paidByMe: split.paidByMe, accountId, date }, todayISO),
   };
+  if (!errors.person && needsNameChoice(split.person, known, split.confirmed)) errors.person = NAME_CHOICE_ERROR;
   if (!paise) errors.amount = 'Enter an amount above ₹0.';
   if (!description.trim()) errors.description = 'Say what it was for.';
   if (shares && 'error' in shares) errors.split = shares.error;

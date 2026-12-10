@@ -35,6 +35,7 @@ import type {
   JarMove,
   Jars,
   Group,
+  GroupActivity,
   GroupDetail,
   GroupExpense,
   GroupExpenseInput,
@@ -43,6 +44,7 @@ import type {
   GroupSettlementInput,
   PersonSettleInput,
   PersonDetail,
+  ReminderInput,
   Split,
   SplitInput,
 } from '@/features/money/types';
@@ -69,6 +71,11 @@ export async function fetchKhataPeople(today: string): Promise<KhataPeople> {
 /** Khata K2: one person's balance and history, newest first. */
 export async function fetchPerson(name: string, today: string): Promise<PersonDetail> {
   return (await api.get<PersonDetail>('/money/khata/person', { params: { name, today } })).data;
+}
+
+/** Khata K3: note a reminder the user sent from their phone (history and remembered tone). */
+export async function sendReminder({ input, today }: { input: ReminderInput; today: string }): Promise<void> {
+  await api.post('/money/khata/reminders', input, { params: { today } });
 }
 
 export async function addKhata(input: KhataInput): Promise<KhataEntry> {
@@ -342,6 +349,11 @@ export async function fetchGroups(): Promise<Groups> {
 
 export async function fetchGroup(id: string): Promise<GroupDetail> {
   return (await api.get<GroupDetail>(`/money/groups/${id}`)).data;
+}
+
+/** Khata K3: every change in a group, newest first. */
+export async function fetchGroupActivity(id: string): Promise<GroupActivity[]> {
+  return (await api.get<{ activity: GroupActivity[] }>(`/money/groups/${id}/activity`)).data.activity;
 }
 
 export async function createGroup(input: { client_key: string; name: string; icon: string; members: string[] }): Promise<Group> {
