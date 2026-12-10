@@ -22,7 +22,7 @@ from app.features.money import ledger, legacy, schedule
 from app.features.money.archetype_booklet import load_archetype_context
 from app.features.money.ledger_repository import LedgerRepository, to_ledger_txn, to_schedule_item
 from app.features.money.ledger_schemas import AccountCreate
-from app.features.money.nudges import HISTORY_DAYS, build_plan
+from app.features.money.nudges import HISTORY_DAYS, HORIZON_DAYS, build_plan
 from app.features.money.repository import MoneyConflictError, MoneyStoreError
 from app.features.money.schemas import (
     MAX_DATE,
@@ -478,9 +478,28 @@ async def nudge_plan(
         for row in await repo.list_schedule(user_id)
         if (item := to_schedule_item(row)).active and item.reminder and schedule.is_payment(item)
     ]
-    return build_plan(
+    plan = build_plan(
         spends, slug, prefs, now, templates, subs, load_archetype_context(slug)
     )
+    if prefs.khata:
+        plan = sorted(plan + await _khata_nudges(repo, user_id, now), key=lambda n: n.fire_at)
+    return plan
+
+
+async def _khata_nudges(repo: LedgerRepository, user_id: str, now: datetime) -> list[PlannedNudge]:
+    """Khata spec K3 notifications. Best effort: a Khata hiccup never costs the others."""
+    # people_router imports Tz from here, so these come in late.
+    from app.features.money.khata_nudges import khata_plan
+    from app.features.money.people_router import _people_out
+    from app.features.money.people_service import load_people_data
+
+    try:
+        rows = await repo.list_transactions(user_id)
+        data = await load_people_data(repo, user_id)
+        _, people = _people_out(rows, data, now.date())
+    except MoneyStoreError:
+        return []
+    return khata_plan(people, now, HORIZON_DAYS)
 
 
 @profile_router.get("/trend")

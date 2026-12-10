@@ -573,20 +573,21 @@ class LedgerRepository(MoneyRepository):
             json={"removed_at": datetime.now(UTC).isoformat()},
         )
 
-    async def list_group_expenses(self, user_id: str) -> list[dict]:
-        """Live expenses with their shares, newest first."""
-        return await self._get_all(
-            "group_expenses",
-            {
-                "user_id": f"eq.{_uid(user_id)}",
-                "deleted_at": "is.null",
-                "select": "*,group_expense_shares(member_id,share_paise)",
-                "order": "occurred_on.desc,created_at.desc,id.asc",
-            },
-        )
+    async def list_group_expenses(self, user_id: str, include_deleted: bool = False) -> list[dict]:
+        """Expenses with their shares (and By shares weights), newest first. Live
+        ones only, unless the Activity tab asks for deleted ones too."""
+        params = {
+            "user_id": f"eq.{_uid(user_id)}",
+            "select": "*,group_expense_shares(member_id,share_paise,weight)",
+            "order": "occurred_on.desc,created_at.desc,id.asc",
+        }
+        if not include_deleted:
+            params["deleted_at"] = "is.null"
+        return await self._get_all("group_expenses", params)
 
-    async def list_group_settlements(self, user_id: str) -> list[dict]:
-        return await self._list("group_settlements", user_id, "occurred_on.desc,created_at.desc", deleted_at="is.null")
+    async def list_group_settlements(self, user_id: str, include_deleted: bool = False) -> list[dict]:
+        extra = {} if include_deleted else {"deleted_at": "is.null"}
+        return await self._list("group_settlements", user_id, "occurred_on.desc,created_at.desc", **extra)
 
     async def put_group_expense(self, user_id: str, expense: dict, shares: list[dict], txns: list[dict]) -> dict | None:
         """Create or replace an expense with its shares and ledger rows, atomically."""
@@ -612,6 +613,34 @@ class LedgerRepository(MoneyRepository):
             json={"p_user": _uid(user_id), "p_kind": kind, "p_id": _uid(entry_id), "p_deleted": deleted},
         )
         return result is True
+
+    # Activity and reminders (sql/018) -------------------------------------------------
+
+    async def add_activity(self, user_id: str, row: dict) -> None:
+        await self._request("POST", "khata_activity", json={**row, "user_id": _uid(user_id)})
+
+    async def list_group_activity(self, user_id: str, group_id: str) -> list[dict]:
+        return await self._get_all(
+            "khata_activity",
+            {
+                "user_id": f"eq.{_uid(user_id)}",
+                "group_id": f"eq.{_uid(group_id)}",
+                "select": "*",
+                "order": "created_at.desc,id.asc",
+            },
+        )
+
+    async def list_reminders(self, user_id: str) -> list[dict]:
+        """Every reminder sent, newest first; the caller matches people by name."""
+        return await self._get_all(
+            "khata_activity",
+            {
+                "user_id": f"eq.{_uid(user_id)}",
+                "action": "eq.reminded",
+                "select": "*",
+                "order": "created_at.desc,id.asc",
+            },
+        )
 
     # One-person splits (sql/017) ----------------------------------------------------
 

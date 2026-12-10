@@ -424,10 +424,12 @@ def test_delete_returns_204_then_404_and_bad_id_is_422():
 
 def test_nudges_round_trip():
     with _client(FakeRepo()) as c:
-        assert c.get(NUDGES).json() == {"pre_spend": True, "patterns": True, "weekly": True}
-        put = c.put(NUDGES, json={"pre_spend": False, "patterns": True, "weekly": False})
+        assert c.get(NUDGES).json() == {"pre_spend": True, "patterns": True, "weekly": True, "khata": True}
+        put = c.put(NUDGES, json={"pre_spend": False, "patterns": True, "weekly": False, "khata": False})
         assert put.status_code == 200
-        assert c.get(NUDGES).json() == {"pre_spend": False, "patterns": True, "weekly": False}
+        assert c.get(NUDGES).json() == {"pre_spend": False, "patterns": True, "weekly": False, "khata": False}
+        # An older app leaves Khata out: it stays as it was.
+        assert c.put(NUDGES, json={"pre_spend": True, "patterns": True, "weekly": True}).json()["khata"] is False
 
 
 def test_store_failure_is_503():
@@ -485,7 +487,7 @@ def test_nudge_plan_returns_pattern_nudge_with_archetype_copy():
         app.dependency_overrides[get_assessment_repo] = lambda: FakeAssessmentRepo("optimizer")
         body = c.get(f"{NUDGES}/plan").json()
     assert len(body) >= 1 and body[0]["kind"] == "pattern"
-    assert set(body[0]) == {"id", "kind", "title", "body", "fire_at"}
+    assert set(body[0]) == {"id", "kind", "title", "body", "fire_at", "person"}
     assert body[0]["id"].startswith("pattern:zomato:")
     assert "₹900" in body[0]["body"] or "₹900" in body[0]["title"]
     assert body[0]["fire_at"].endswith("+05:30")

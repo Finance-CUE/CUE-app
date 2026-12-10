@@ -128,6 +128,8 @@ class NudgesPut(_StrictRequest):
     pre_spend: StrictBool
     patterns: StrictBool
     weekly: StrictBool
+    # Khata K3: due dates and money open for a month. Older apps leave it out (unchanged).
+    khata: StrictBool | None = None
 
 
 class Spend(BaseModel):
@@ -225,11 +227,14 @@ class Nudges(BaseModel):
     pre_spend: bool
     patterns: bool
     weekly: bool
+    khata: bool = True
 
 
 class PlannedNudge(BaseModel):
     id: str
-    kind: Literal["pattern", "pre_spend", "spike", "weekly", "subscription"]
+    kind: Literal["pattern", "pre_spend", "spike", "weekly", "subscription", "khata"]
     title: str
     body: str
     fire_at: datetime
+    # Khata notifications open this person's screen when tapped.
+    person: str | None = None

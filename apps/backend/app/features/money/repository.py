@@ -187,7 +187,7 @@ class MoneyRepository:
             "users",
             params={
                 "id": f"eq.{_uid(user_id)}",
-                "select": "nudge_pre_spend,nudge_patterns,nudge_weekly",
+                "select": "nudge_pre_spend,nudge_patterns,nudge_weekly,nudge_khata",
             },
         )
         return self._nudges(rows[0]) if rows else Nudges(pre_spend=True, patterns=True, weekly=True)
@@ -201,6 +201,8 @@ class MoneyRepository:
                 "nudge_pre_spend": data.pre_spend,
                 "nudge_patterns": data.patterns,
                 "nudge_weekly": data.weekly,
+                # Older apps leave Khata out: it stays as it was.
+                **({} if data.khata is None else {"nudge_khata": data.khata}),
             },
             prefer=_REP,
         )
@@ -214,4 +216,5 @@ class MoneyRepository:
             pre_spend=row["nudge_pre_spend"],
             patterns=row["nudge_patterns"],
             weekly=row["nudge_weekly"],
+            khata=row.get("nudge_khata", True),
         )

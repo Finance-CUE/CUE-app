@@ -6,6 +6,7 @@ everyone's balance and who pays whom; only the user's side reaches the ledger
 what the user owes them, apart from personal Khata.
 """
 
+import logging
 from datetime import UTC, date, datetime
 
 from fastapi import APIRouter, Request, Response, status
@@ -16,6 +17,8 @@ from app.features.money import groups as G
 from app.features.money.ledger_repository import LedgerRepository
 from app.features.money.ledger_router import EntityId, Repo, Today, _active_account_ids, _fail
 from app.features.money.ledger_schemas import (
+    ActivityOut,
+    GroupActivityOut,
     GroupCreate,
     GroupDetailOut,
     GroupExpenseIn,
@@ -31,6 +34,23 @@ from app.features.money.ledger_schemas import (
 from app.features.money.repository import MoneyConflictError
 
 router = APIRouter(prefix="/money/groups", tags=["groups"])
+log = logging.getLogger(__name__)
+
+
+async def _log(repo: LedgerRepository, user_id: str, row: dict) -> None:
+    """Note a change for the Activity tab (Khata K3). Never fails the change itself."""
+    try:
+        await repo.add_activity(user_id, row)
+    except Exception:  # noqa: BLE001 - the change is saved; only its note is lost
+        log.warning("could not log group activity action=%s", row.get("action"))
+
+
+def _expense_note(row: dict) -> dict:
+    return {"description": row["description"], "amount_paise": int(row["amount_paise"])}
+
+
+def _settlement_note(row: dict) -> dict:
+    return {"from_member": row["from_member"], "to_member": row["to_member"], "amount_paise": int(row["amount_paise"])}
 
 
 def _gone():
@@ -337,10 +357,15 @@ async def edit_expense(
     if current is None:
         raise _fail(status.HTTP_404_NOT_FOUND, "This expense no longer exists. Pull down to refresh.")
     group = _live_group(book, current["group_id"])
+    before = _expense_note(current)
     body, shares, txns = await _expense_payload(repo, user_id, book, group["id"], payload, today)
     saved = await repo.put_group_expense(user_id, {**body, "id": current["id"]}, shares, txns)
     if saved is None:
         raise _fail(status.HTTP_404_NOT_FOUND, "This expense no longer exists. Pull down to refresh.")
+    await _log(repo, user_id, {
+        "group_id": group["id"], "action": "edited", "subject": "expense", "subject_id": current["id"],
+        "detail": {**_expense_note(body), "before": before},
+    })  # fmt: skip
     return await _one_expense(repo, user_id, saved["id"])
 
 
@@ -359,6 +384,14 @@ async def _one_expense(repo: LedgerRepository, user_id: str, expense_id: str) ->
 async def _set_deleted(repo, user_id, kind: str, entry_id: str, deleted: bool) -> Response:
     if not await repo.set_group_entry_deleted(user_id, kind, entry_id, deleted):
         raise _fail(status.HTTP_404_NOT_FOUND, "This entry no longer exists. Pull down to refresh.")
+    rows = await (repo.list_group_expenses if kind == "expense" else repo.list_group_settlements)(user_id, include_deleted=True)
+    row = next((r for r in rows if r["id"] == entry_id), None)
+    if row is not None:
+        note = _expense_note(row) if kind == "expense" else _settlement_note(row)
+        await _log(repo, user_id, {
+            "group_id": row["group_id"], "action": "deleted" if deleted else "restored", "subject": kind,
+            "subject_id": entry_id, "detail": note,
+        })  # fmt: skip
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -426,3 +459,53 @@ async def delete_settlement(request: Request, settlement_id: EntityId, user_id: 
 async def restore_settlement(request: Request, settlement_id: EntityId, user_id: UserId, repo: Repo) -> Response:
     return await _set_deleted(repo, user_id, "settlement", str(settlement_id), False)
 
+
+
+# Activity (Khata K3) ----------------------------------------------------------------------
+
+
+@router.get("/{group_id}/activity")
+@limiter.limit("120/minute")
+async def group_activity(request: Request, group_id: EntityId, user_id: UserId, repo: Repo) -> GroupActivityOut:
+    """Every change in the group, newest first: what was added (from each entry's
+    own record, so older entries are included), edited, deleted and restored."""
+    book = await _book(repo, user_id)
+    gid = str(group_id)
+    if gid not in book.groups:
+        raise _gone()
+    logged = await repo.list_group_activity(user_id, gid)
+    expenses = [e for e in await repo.list_group_expenses(user_id, include_deleted=True) if e["group_id"] == gid]
+    settlements = [s for s in await repo.list_group_settlements(user_id, include_deleted=True) if s["group_id"] == gid]
+
+    # An entry's first edit says what it was when it was added.
+    first_before: dict[str, dict] = {}
+    for a in sorted(logged, key=lambda a: str(a["created_at"])):
+        if a["action"] == "edited" and a.get("subject_id") and a["subject_id"] not in first_before:
+            first_before[a["subject_id"]] = (a.get("detail") or {}).get("before") or {}
+
+    out: list[ActivityOut] = []
+    for e in expenses:
+        was = first_before.get(e["id"], {})
+        out.append(ActivityOut(
+            at=e["created_at"], action="added", subject="expense", subject_id=e["id"],
+            description=was.get("description", e["description"]),
+            amount_paise=int(was.get("amount_paise", e["amount_paise"])),
+        ))  # fmt: skip
+    for s in settlements:
+        out.append(ActivityOut(
+            at=s["created_at"], action="added", subject="settlement", subject_id=s["id"],
+            amount_paise=int(s["amount_paise"]), from_member=s["from_member"], to_member=s["to_member"],
+        ))  # fmt: skip
+    for a in logged:
+        if a["action"] not in ("edited", "deleted", "restored") or a["subject"] not in ("expense", "settlement"):
+            continue
+        d = a.get("detail") or {}
+        before = d.get("before") or {}
+        out.append(ActivityOut(
+            at=a["created_at"], action=a["action"], subject=a["subject"], subject_id=a.get("subject_id"),
+            description=d.get("description"), amount_paise=d.get("amount_paise"),
+            before_description=before.get("description"), before_amount_paise=before.get("amount_paise"),
+            from_member=d.get("from_member"), to_member=d.get("to_member"),
+        ))  # fmt: skip
+    out.sort(key=lambda x: x.at, reverse=True)
+    return GroupActivityOut(activity=out)

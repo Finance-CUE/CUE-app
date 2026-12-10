@@ -39,6 +39,7 @@ class FakeLedger:
         self.members: list[dict] = []
         self.gexpenses: list[dict] = []
         self.gsettlements: list[dict] = []
+        self.activity: list[dict] = []
         self.note_log: dict[tuple[str, str], dict] = {}
         self.merchants: dict[tuple[str, str, str], str] = {}
 
@@ -308,13 +309,27 @@ class FakeLedger:
             if m["id"] == member_id and m["user_id"] == user_id and not m["is_me"]:
                 m["removed_at"] = now()
 
-    async def list_group_expenses(self, user_id):
-        rows = [e for e in self.gexpenses if e["user_id"] == user_id and e["deleted_at"] is None]
+    async def list_group_expenses(self, user_id, include_deleted=False):
+        rows = [e for e in self.gexpenses if e["user_id"] == user_id and (include_deleted or e["deleted_at"] is None)]
         return sorted(rows, key=lambda e: (e["occurred_on"], e["created_at"]), reverse=True)
 
-    async def list_group_settlements(self, user_id):
-        rows = [s for s in self.gsettlements if s["user_id"] == user_id and s["deleted_at"] is None]
+    async def list_group_settlements(self, user_id, include_deleted=False):
+        rows = [s for s in self.gsettlements if s["user_id"] == user_id and (include_deleted or s["deleted_at"] is None)]
         return sorted(rows, key=lambda s: (s["occurred_on"], s["created_at"]), reverse=True)
+
+    # Activity and reminders (sql/018) -------------------------------------------------
+
+    async def add_activity(self, user_id, row):
+        self.activity.append({"id": key(), "user_id": user_id, "created_at": now(), "group_id": None,
+                              "person": None, "subject_id": None, "detail": {}, **row})  # fmt: skip
+
+    async def list_group_activity(self, user_id, group_id):
+        rows = [a for a in self.activity if a["user_id"] == user_id and a["group_id"] == group_id]
+        return sorted(rows, key=lambda a: a["created_at"], reverse=True)
+
+    async def list_reminders(self, user_id):
+        rows = [a for a in self.activity if a["user_id"] == user_id and a["action"] == "reminded"]
+        return sorted(rows, key=lambda a: a["created_at"], reverse=True)
 
     def _ledger_rows(self, user_id, rows, group_id, link, link_id, on):
         for r in rows:
@@ -668,5 +683,9 @@ class FakeMoney(FakeLedger):
         return self.nudges.get(user_id, Nudges(pre_spend=True, patterns=True, weekly=True))
 
     async def put_nudges(self, user_id, data):
-        self.nudges[user_id] = Nudges(**data.model_dump())
+        before = await self.get_nudges(user_id)
+        body = data.model_dump()
+        if body.get("khata") is None:
+            body["khata"] = before.khata
+        self.nudges[user_id] = Nudges(**body)
         return self.nudges[user_id]

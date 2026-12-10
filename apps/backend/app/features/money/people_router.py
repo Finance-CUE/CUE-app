@@ -1,10 +1,10 @@
 """Khata People (Khata spec K1): one balance per person across personal Khata
 and every group, with where it comes from and the open entries behind it."""
 
-from datetime import date
+from datetime import date, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Query, Request, status
+from fastapi import APIRouter, Query, Request, Response, status
 
 from app.features.assessment.router import UserId
 from app.features.auth.router import limiter
@@ -12,6 +12,7 @@ from app.features.money.ledger_repository import to_ledger_txn
 from app.features.money.ledger_router import Repo, Today, _fail
 from app.features.money.ledger_schemas import (
     HistoryItemOut,
+    ReminderIn,
     KhataPeopleOut,
     KhataPersonOut,
     OpenEntryOut,
@@ -20,6 +21,7 @@ from app.features.money.ledger_schemas import (
 )
 from app.features.money.people import person_key, split
 from app.features.money.people_service import PeopleData, load_people_data
+from app.features.money.router import Tz
 
 router = APIRouter(prefix="/money/khata", tags=["khata"])
 
@@ -103,6 +105,7 @@ async def khata_person(
     request: Request,
     name: Annotated[str, Query(min_length=1, max_length=60)],
     today: Today,
+    tz: Tz,
     user_id: UserId,
     repo: Repo,
 ) -> PersonDetailOut:
@@ -199,5 +202,45 @@ async def khata_person(
             )  # fmt: skip
             items.append((_day(s["occurred_on"]), str(s["created_at"]), item))
 
+    # Reminders sent (K3): "Reminded on 4 Dec", and the tone to suggest next time.
+    sent = [r for r in await repo.list_reminders(user_id) if person_key(r.get("person") or "") == key]
+    for r in sent:
+        at = _when(r["created_at"])
+        day = at.astimezone(tz).date().isoformat()
+        if day > today_s:
+            continue
+        d = r.get("detail") or {}
+        item = HistoryItemOut(
+            kind="reminded", occurred_on=day, amount_paise=0, tone=d.get("tone"), channel=d.get("channel"),
+        )  # fmt: skip
+        items.append((day, at.isoformat(), item))
+
     items.sort(key=lambda x: (x[0], x[1]), reverse=True)
-    return PersonDetailOut(person=person, history=[x[2] for x in items])
+    last = sent[0] if sent else None
+    return PersonDetailOut(
+        person=person, history=[x[2] for x in items],
+        last_reminded_at=_when(last["created_at"]) if last else None,
+        tone=(last.get("detail") or {}).get("tone") if last else None,
+    )  # fmt: skip
+
+
+def _when(value) -> datetime:
+    return value if isinstance(value, datetime) else datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+
+
+@router.post("/reminders", status_code=status.HTTP_204_NO_CONTENT)
+@limiter.limit("60/minute")
+async def add_reminder(request: Request, payload: ReminderIn, today: Today, user_id: UserId, repo: Repo) -> Response:
+    """Remind on WhatsApp or SMS (K3, Level 1): the user sends it from their own
+    phone; CUE notes it for the person's history and remembers the tone."""
+    key = person_key(payload.person)
+    data = await load_people_data(repo, user_id)
+    _, people = _people_out(await repo.list_transactions(user_id), data, today)
+    person = next((p for p in people if p.key == key), None)
+    if person is None:
+        raise _fail(status.HTTP_404_NOT_FOUND, "This person isn't in your Khata any more. Pull down to refresh.")
+    await repo.add_activity(user_id, {
+        "person": person.name, "action": "reminded", "subject": "reminder",
+        "detail": {"tone": payload.tone, "channel": payload.channel},
+    })  # fmt: skip
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

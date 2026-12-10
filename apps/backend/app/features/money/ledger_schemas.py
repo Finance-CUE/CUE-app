@@ -786,7 +786,7 @@ class SplitOut(BaseModel):
 class HistoryItemOut(BaseModel):
     """One row of a person's history. Numbers only: the app writes the words."""
 
-    kind: Literal["lend", "borrow", "paid_you", "you_paid", "split", "group_expense", "group_settlement"]
+    kind: Literal["lend", "borrow", "paid_you", "you_paid", "split", "group_expense", "group_settlement", "reminded"]
     occurred_on: date
     amount_paise: int
     # Personal rows: the change to what they owe you, and the running personal balance after it.
@@ -807,9 +807,48 @@ class HistoryItemOut(BaseModel):
     group_name: str | None = None
     group_icon: str | None = None
     group_expense_id: str | None = None
+    # Reminders (K3): the tone and channel used.
+    tone: str | None = None
+    channel: str | None = None
 
 
 class PersonDetailOut(BaseModel):
     person: "KhataPersonOut"
     # Newest first.
     history: list[HistoryItemOut]
+    # Khata K3: the last reminder ("Reminded 2 days ago") and its tone, remembered per person.
+    last_reminded_at: datetime | None = None
+    tone: Literal["light", "clear", "group"] | None = None
+
+
+# Khata K3: reminders and the group Activity tab -----------------------------------------
+
+
+class ReminderIn(_StrictRequest):
+    """Remind on WhatsApp or SMS: the user sends it from their own phone; CUE notes it."""
+
+    person: _PersonName
+    tone: Literal["light", "clear", "group"]
+    channel: Literal["whatsapp", "sms"]
+
+
+class ActivityOut(BaseModel):
+    """One change in a group. Numbers and ids only: the app writes the words."""
+
+    at: datetime
+    action: Literal["added", "edited", "deleted", "restored"]
+    subject: Literal["expense", "settlement"]
+    subject_id: str | None = None
+    description: str | None = None
+    amount_paise: int | None = None
+    # Edits: what it was before.
+    before_description: str | None = None
+    before_amount_paise: int | None = None
+    # Payments: who paid whom (member ids).
+    from_member: str | None = None
+    to_member: str | None = None
+
+
+class GroupActivityOut(BaseModel):
+    # Newest first.
+    activity: list[ActivityOut]
