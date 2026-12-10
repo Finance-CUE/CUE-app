@@ -7,10 +7,20 @@ import { CameraIcon, ClockIcon, InIcon, KhataIcon, MicIcon, OutIcon, RupeeIcon, 
 import { ChipRow, PrimaryButton, TextField } from '../components/ui';
 import { daysBefore, parseDisplayDate, toDisplayDate, toISODate } from '../dates';
 import { formatRupees as plainRupees, paiseToInput, parseRupeesToPaise } from '../format';
-import { useAddScheduled, useAddTransaction, useMerchantCategories, useTransactions, useUpdateTransaction } from '../hooks';
+import {
+  useAddScheduled,
+  useAddSplit,
+  useAddTransaction,
+  useKhataPeople,
+  useMerchantCategories,
+  useTransactions,
+  useUpdateTransaction,
+} from '../hooks';
 import { learnedCategory } from '../insights/merchant';
 import { useRupees } from '../privacy';
-import type { Account, EntryInput, LedgerTxn } from '../types';
+import type { Account, EntryInput, LedgerTxn, Split } from '../types';
+import { EMPTY_SPLIT, SplitFields, type SplitState } from '../sheets/SplitFields';
+import { splitErrors, splitLine, splitShares } from '../splits';
 import { canQueue, isOffline, pendingTxn } from '../offline/model';
 import { useOutbox } from '../offline/outbox';
 import { rememberReceipt } from '../receipts/store';
@@ -47,6 +57,8 @@ export type Saved = {
   scheduledFor?: string;
   /** No connection: saved on the phone, to sync later ("Will sync"). */
   queued?: boolean;
+  /** Khata K2: saved as a split with one person; Undo deletes the split. */
+  split?: Split;
 };
 /** edit: change an entry. duplicate: a new one like it, dated today's selection. draft: Ask CUE's
  * filled form, keeping its date; nothing is saved until Save. */
@@ -65,7 +77,8 @@ const DATE_OPTIONS: { value: DateChoice; label: string }[] = [
 /**
  * The floating + opens this one sheet (spec Quick Add): Expense, Income and
  * Transfer on the ledger; Subscription opens the scheduled payment form; Lend /
- * Borrow opens Khata until P3. More options holds notes and Recurring. A new
+ * Borrow opens Khata until P3. More options holds notes, Recurring and (K2)
+ * Split with someone, which saves my share as spending and the rest as a loan. A new
  * expense or income dated after today becomes a scheduled payment (suggestion 6).
  */
 export function QuickAddSheet({
@@ -125,16 +138,19 @@ export function QuickAddSheet({
   const [repeat, setRepeat] = useState<RepeatChoice | null>(null);
   const [nextText, setNextText] = useState('');
   const [variable, setVariable] = useState(false);
+  const [splitOn, setSplitOn] = useState(false);
+  const [split, setSplit] = useState<SplitState>(EMPTY_SPLIT);
   const [tried, setTried] = useState(false);
   const [clientKey, setClientKey] = useState(newClientKey);
   const saved = useRef<LedgerTxn | null>(null);
   const create = useAddTransaction();
   const update = useUpdateTransaction();
   const schedule = useAddScheduled();
+  const addSplit = useAddSplit();
   const editing = seed?.mode === 'edit' ? seed.txn : null;
   const receiptUri = seed?.receiptUri ?? null;
   const mutation = editing ? update : create;
-  const pending = mutation.isPending || schedule.isPending;
+  const pending = mutation.isPending || schedule.isPending || addSplit.isPending;
   // Offline (spec section 7): a new entry that can't reach the server waits on the phone.
   const createOrQueue = async (input: EntryInput): Promise<LedgerTxn> => {
     try {
@@ -152,6 +168,7 @@ export function QuickAddSheet({
   const todayISO = toISODate(today);
   const history = useTransactions(daysBefore(today, 365), todayISO, visible).data ?? [];
   const rules = useMerchantCategories(visible).data ?? [];
+  const known = (useKhataPeople(todayISO).data?.people ?? []).map((p) => p.name);
   const open = useMemo(() => accounts.filter((a) => !a.archived), [accounts]);
 
   // Seed the form each time the sheet opens, never while the user is typing.
@@ -175,6 +192,8 @@ export function QuickAddSheet({
     setRepeat(null);
     setNextText('');
     setVariable(false);
+    setSplitOn(false);
+    setSplit(EMPTY_SPLIT);
     setTried(false);
     setClientKey(newClientKey());
     // defaultDate and todayISO are read only when the sheet opens.
@@ -196,13 +215,26 @@ export function QuickAddSheet({
   const toAccountId = pickedTo && openIds.has(pickedTo) ? pickedTo : defaultToAccountId(open, accountId);
   const date =
     dateChoice === 'today' ? todayISO : dateChoice === 'yesterday' ? daysBefore(today, 1) : parseDisplayDate(otherDate);
-  const future = !editing && kind !== 'transfer' && date !== null && date > todayISO;
+  // Split with someone (K2): a new expense only, never scheduled.
+  const splitting = splitOn && kind === 'expense' && !editing;
+  const future = !splitting && !editing && kind !== 'transfer' && date !== null && date > todayISO;
   const nextOn = repeat ? (nextText ? parseDisplayDate(nextText) : date ? nextRepeatDate(date, repeat) : null) : null;
   const baseErrors = kind
     ? validate({ kind, amountPaise: paise, description, category, accountId, toAccountId, date }, todayISO, !editing)
     : {};
-  const errors: typeof baseErrors & { next?: string } = { ...baseErrors };
-  if (repeat && !future) {
+  const errors: typeof baseErrors & { next?: string; person?: string; split?: string } = { ...baseErrors };
+  const theirSharePaise = split.method === 'theirs' ? parseRupeesToPaise(split.theirShare) : null;
+  const shares = splitting && paise ? splitShares(paise, split.method, split.paidByMe, theirSharePaise, split.myWeight, split.theirWeight) : null;
+  if (splitting) {
+    // Their paying moves none of my accounts, so the account isn't asked for.
+    const se = splitErrors({ person: split.person, paidByMe: split.paidByMe, accountId, date }, todayISO);
+    if (!split.paidByMe) delete errors.account;
+    if (se.person) errors.person = se.person;
+    if (se.account) errors.account = se.account;
+    if (se.date) errors.date = se.date;
+    if (shares && 'error' in shares) errors.split = shares.error;
+  }
+  if (repeat && !future && !splitting) {
     if (!nextOn) errors.next = 'Enter the next date as DD/MM/YYYY.';
     else if (date && nextOn <= date) errors.next = 'The next date must be after this one.';
   }
@@ -221,12 +253,41 @@ export function QuickAddSheet({
 
   const save = () => {
     setTried(true);
-    if (!kind || Object.keys(errors).length > 0 || paise === null || !accountId || !date) return;
+    if (!kind || Object.keys(errors).length > 0 || paise === null || !date) return;
     const account = open.find((a) => a.id === accountId);
     // An edit's old amount is already in the balance, so the note would mislead.
     const lowNote = kind === 'income' || editing ? null : lowBalanceNote(account, paise, formatRupees);
     const text = description.trim();
     const transfer = kind === 'transfer';
+    if (splitting && shares && !('error' in shares)) {
+      let made: Split | null = null;
+      void run(
+        async () => {
+          made = await addSplit.mutateAsync({
+            client_key: clientKey,
+            today: todayISO,
+            person: split.person.trim(),
+            description: text || categoryName(category),
+            category: category ?? 'other',
+            amount_paise: paise,
+            paid_by_me: split.paidByMe,
+            method: split.method,
+            their_share_paise: split.method === 'theirs' ? theirSharePaise : null,
+            my_weight: split.method === 'shares' ? split.myWeight : null,
+            their_weight: split.method === 'shares' ? split.theirWeight : null,
+            account_id: split.paidByMe ? accountId : null,
+            occurred_on: date,
+            note: note.trim() || null,
+          });
+        },
+        () => {
+          if (made) onSaved({ txn: null, kind, lowNote: split.paidByMe ? lowNote : null, accountId: accountId ?? '', edited: false, split: made });
+          onClose();
+        },
+      );
+      return;
+    }
+    if (!accountId) return;
     if (future) {
       // Suggestion 6: it can't touch balances before it happens, so it waits in Coming up.
       void run(
@@ -357,9 +418,13 @@ export function QuickAddSheet({
         </>
       ) : null}
 
-      <Label>{kind === 'income' ? 'Received in' : kind === 'transfer' ? 'From' : 'Paid from'}</Label>
-      <ChipRow options={accountOptions} value={accountId} onChange={setPickedAccount} />
-      <FieldError message={show('account')} />
+      {splitting && !split.paidByMe ? null : (
+        <>
+          <Label>{kind === 'income' ? 'Received in' : kind === 'transfer' ? 'From' : 'Paid from'}</Label>
+          <ChipRow options={accountOptions} value={accountId} onChange={setPickedAccount} />
+          <FieldError message={show('account')} />
+        </>
+      )}
       {kind === 'transfer' ? (
         <>
           <Label>To</Label>
@@ -390,7 +455,36 @@ export function QuickAddSheet({
       {more ? (
         <>
           <TextField label="Notes" value={note} onChangeText={setNote} maxLength={120} />
-          {kind !== 'transfer' && !editing ? (
+          {kind === 'expense' && !editing ? (
+            splitOn ? (
+              <>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <Text style={{ fontFamily: FONT.semibold, fontSize: 15, color: COLORS.text }}>Split with someone</Text>
+                  <TouchableOpacity accessibilityRole="button" onPress={() => setSplitOn(false)} style={{ minHeight: 44, justifyContent: 'center' }}>
+                    <Text style={{ fontFamily: FONT.semibold, fontSize: 14, color: theme.accentText }}>Don't split</Text>
+                  </TouchableOpacity>
+                </View>
+                <SplitFields
+                  value={split}
+                  onChange={setSplit}
+                  known={known}
+                  line={
+                    shares
+                      ? 'error' in shares
+                        ? null
+                        : { text: splitLine(shares, split.paidByMe, split.person, open.find((a) => a.id === accountId)?.name ?? null, formatRupees), error: false }
+                      : null
+                  }
+                  errors={{ person: show('person'), split: paise ? errors.split : undefined }}
+                />
+              </>
+            ) : (
+              <TouchableOpacity accessibilityRole="button" onPress={() => setSplitOn(true)} style={{ minHeight: 44, justifyContent: 'center' }}>
+                <Text style={{ fontFamily: FONT.semibold, fontSize: 14, color: theme.accentText }}>Split with someone</Text>
+              </TouchableOpacity>
+            )
+          ) : null}
+          {kind !== 'transfer' && !editing && !splitting ? (
             <>
               <Label>Recurring</Label>
               <ChipRow

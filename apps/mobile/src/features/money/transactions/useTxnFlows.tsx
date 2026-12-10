@@ -7,11 +7,12 @@ import { COLORS, FONT } from '@/features/money/palette';
 import { Toast, type ToastMessage } from '../components/Toast';
 import { PrimaryButton, SecondaryButton } from '../components/ui';
 import { formatDate, formatDateTime } from '../dates';
-import { useDeleteTransaction, useRestoreTransaction } from '../hooks';
+import { useDeleteTransaction, useRestoreTransaction, useSetSplitDeleted } from '../hooks';
 import { useRupees } from '../privacy';
 import { categoryName, savedLabel, scheduledLabel } from '../quickAdd/model';
 import { type QuickAddChoice, QuickAddSheet, type Saved, type Seed } from '../quickAdd/QuickAddSheet';
 import { FormError, Sheet } from '../sheets/Sheet';
+import { SplitSheet } from '../sheets/SplitSheet';
 import { UpdateBalanceSheet } from '../sheets/UpdateBalanceSheet';
 import { CategoryFixSheet } from '../insights/CategoryFixSheet';
 import { useOutbox } from '../offline/outbox';
@@ -24,6 +25,7 @@ type Open =
   | { name: 'detail'; txn: LedgerTxn }
   | { name: 'balance'; account: string | null; reconcile: boolean }
   | { name: 'category'; txn: LedgerTxn }
+  | { name: 'split'; id: string }
   | null;
 
 /**
@@ -61,6 +63,7 @@ export function useTxnFlows({
   const clearToast = useCallback(() => setToast(null), []);
   const del = useDeleteTransaction();
   const restore = useRestoreTransaction();
+  const setSplitDeleted = useSetSplitDeleted();
   const byId = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
   const close = () => setOpen(null);
 
@@ -79,13 +82,27 @@ export function useTxnFlows({
       );
       return;
     }
+    // Khata K2: a split's rows change together, in the split editor.
+    if (txn.split_id) {
+      setOpen({ name: 'split', id: txn.split_id });
+      return;
+    }
     setDeleteError(null);
     setOpen({ name: 'detail', txn });
   };
   const openBalance = (account: string | null, reconcile = false) => setOpen({ name: 'balance', account, reconcile });
 
   // "Expense saved · Undo", plus the low-balance note when an account went below ₹0.
-  const onSaved = ({ txn, kind, lowNote, accountId, edited, scheduledFor, queued }: Saved) => {
+  const onSaved = ({ txn, kind, lowNote, accountId, edited, scheduledFor, queued, split }: Saved) => {
+    if (split) {
+      setToast({
+        id: `split:${split.id}:${Date.now()}`,
+        text: `Split with ${split.person} saved`,
+        action: { label: 'Undo', onPress: () => void setSplitDeleted.mutateAsync({ id: split.id, deleted: true }).catch(() => undefined) },
+        ...(lowNote ? { note: { text: lowNote, action: { label: 'Update', onPress: () => openBalance(accountId) } } } : {}),
+      });
+      return;
+    }
     if (txn && queued) {
       setToast({
         id: `queued:${txn.client_key}:${Date.now()}`,
@@ -222,6 +239,14 @@ export function useTxnFlows({
         initialAccountId={open?.name === 'balance' ? open.account : null}
         reconcile={open?.name === 'balance' && open.reconcile}
         onAddExpense={() => openQuick('expense', open?.name === 'balance' ? open.account : null)}
+      />
+      <SplitSheet
+        target={open?.name === 'split' ? { id: open.id } : null}
+        accounts={accounts}
+        onClose={close}
+        onDone={(text, undo) =>
+          setToast({ id: `split:${Date.now()}`, text, ...(undo ? { action: { label: 'Undo', onPress: undo } } : {}) })
+        }
       />
       <CategoryFixSheet
         txn={open?.name === 'category' ? open.txn : null}

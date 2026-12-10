@@ -10,7 +10,9 @@ import { useAddGroupExpense, useEditGroupExpense, useGroup } from '../hooks';
 import { useRupees } from '../privacy';
 import { EXPENSE_CATEGORIES, suggestExpenseCategory } from '../quickAdd/model';
 import { FieldError, FormError, Sheet, useGuardedSubmit } from '../sheets/Sheet';
-import type { Account, Group, GroupExpense } from '../types';
+import { ShareStepper } from '../sheets/SplitFields';
+import { weightedShares } from '../splits';
+import type { Account, Group, GroupExpense, GroupSplit } from '../types';
 import { assignLine, equalShares, validateExpense } from './model';
 
 type When = 'today' | 'yesterday' | 'other';
@@ -22,7 +24,7 @@ const WHEN: { value: When; label: string }[] = [
 
 /**
  * Quick Add Group Expense (spec section 5): group, description, amount, who
- * paid, the people sharing it and how (equally or by amounts); category, date
+ * paid, the people sharing it and how (equally, by amounts or, K2, by shares); category, date
  * and notes behind More options. Your share counts as an expense; what others
  * owe you is a receivable, what you owe a liability. Editing recalculates every
  * member's balance.
@@ -54,8 +56,9 @@ export function GroupExpenseSheet({
   const [description, setDescription] = useState('');
   const [amount, setAmount] = useState('');
   const [paidBy, setPaidBy] = useState<string | null>(null);
-  const [split, setSplit] = useState<'equal' | 'exact'>('equal');
+  const [split, setSplit] = useState<GroupSplit>('equal');
   const [participants, setParticipants] = useState<string[]>([]);
+  const [weights, setWeights] = useState<Record<string, number>>({});
   const [shareText, setShareText] = useState<Record<string, string>>({});
   const [accountId, setAccountId] = useState<string | null>(null);
   const [category, setCategory] = useState<string | null>(null);
@@ -82,6 +85,7 @@ export function GroupExpenseSheet({
     setPaidBy(expense?.paid_by ?? null);
     setSplit(expense?.split ?? 'equal');
     setParticipants(expense ? Object.keys(expense.shares) : []);
+    setWeights(expense?.weights ?? {});
     setShareText(expense ? Object.fromEntries(Object.entries(expense.shares).map(([k, v]) => [k, paiseToInput(v)])) : {});
     setAccountId(expense?.account_id ?? open.find((a) => a.kind !== 'credit_card')?.id ?? null);
     setCategory(expense?.category ?? null);
@@ -103,10 +107,15 @@ export function GroupExpenseSheet({
   }, [visible, expense, detail]);
 
   const paise = parseRupeesToPaise(amount);
+  // By shares: everyone sharing starts at 1 share.
+  const weightOf = (id: string) => weights[id] ?? 1;
+  const usedWeights = Object.fromEntries(participants.map((id) => [id, weightOf(id)]));
   const shares: Record<string, number> =
     split === 'equal'
       ? equalShares(paise ?? 0, participants, paidBy)
-      : Object.fromEntries(Object.entries(shareText).map(([k, v]) => [k, parseRupeesToPaise(v) ?? 0]).filter(([, v]) => (v as number) > 0));
+      : split === 'shares'
+        ? weightedShares(paise ?? 0, usedWeights, paidBy)
+        : Object.fromEntries(Object.entries(shareText).map(([k, v]) => [k, parseRupeesToPaise(v) ?? 0]).filter(([, v]) => (v as number) > 0));
   const date = when === 'today' ? todayISO : when === 'yesterday' ? daysBefore(new Date(), 1) : parseDisplayDate(otherDate);
   const chosenCategory = category ?? suggestExpenseCategory(description) ?? 'other';
   const errors = validateExpense(
@@ -141,6 +150,7 @@ export function GroupExpenseSheet({
       split,
       participants: split === 'equal' ? participants : [],
       shares: split === 'exact' ? shares : {},
+      weights: split === 'shares' ? usedWeights : {},
       occurred_on: date,
       note: note.trim() || null,
       account_id: paidBy === me ? accountId : null,
@@ -212,11 +222,13 @@ export function GroupExpenseSheet({
         options={[
           { value: 'equal', label: 'Equally' },
           { value: 'exact', label: 'By amounts' },
+          { value: 'shares', label: 'By shares' },
         ]}
         value={split}
         onChange={setSplit}
       />
-      {split === 'equal' ? (
+      {split !== 'exact' ? (
+        <View style={{ gap: 10 }}>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
           {live.map((m) => {
             const on = participants.includes(m.id);
@@ -237,11 +249,25 @@ export function GroupExpenseSheet({
                 <Text style={{ fontFamily: on ? FONT.semibold : FONT.medium, fontSize: 14, color: on ? theme.accentText : COLORS.text }}>
                   {on ? '✓ ' : ''}
                   {m.is_me ? 'You' : m.name}
-                  {on && paise ? ` · ${formatRupees(shares[m.id] ?? 0)}` : ''}
+                  {on && paise && split === 'equal' ? ` · ${formatRupees(shares[m.id] ?? 0)}` : ''}
                 </Text>
               </TouchableOpacity>
             );
           })}
+        </View>
+        {split === 'shares'
+          ? live
+              .filter((m) => participants.includes(m.id))
+              .map((m) => (
+                <ShareStepper
+                  key={m.id}
+                  label={nameOf(m.id)}
+                  value={weightOf(m.id)}
+                  onChange={(n) => setWeights((cur) => ({ ...cur, [m.id]: n }))}
+                  amount={paise ? formatRupees(shares[m.id] ?? 0) : undefined}
+                />
+              ))
+          : null}
         </View>
       ) : (
         <View style={{ gap: 8 }}>

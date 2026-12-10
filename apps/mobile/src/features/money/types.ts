@@ -167,6 +167,8 @@ export type LedgerTxn = {
   group_id?: string | null;
   group_expense_id?: string | null;
   group_settlement_id?: string | null;
+  /** Khata K2: the one-person split it belongs to (an expense and a lend or borrow). */
+  split_id?: string | null;
   occurred_on: string;
   created_at: string;
   deleted: boolean;
@@ -448,11 +450,15 @@ export type Group = {
   my_balance_paise: number;
   member_count: number;
   created_at: string;
+  /** Khata K2: Settle up as the fewest payments (true) or who owes whom. */
+  simplify?: boolean;
 };
 
 export type Groups = { owed_to_you_paise: number; you_owe_paise: number; groups: Group[] };
 
 export type GroupMember = { id: string; name: string; is_me: boolean; removed: boolean; balance_paise: number };
+
+export type GroupSplit = 'equal' | 'exact' | 'shares';
 
 export type GroupExpense = {
   id: string;
@@ -460,8 +466,10 @@ export type GroupExpense = {
   category: string;
   amount_paise: number;
   paid_by: string;
-  split: 'equal' | 'exact';
+  split: GroupSplit;
   shares: Record<string, number>;
+  /** By shares: each member's weight. */
+  weights?: Record<string, number>;
   my_share_paise: number;
   occurred_on: string;
   note: string | null;
@@ -494,9 +502,10 @@ export type GroupExpenseInput = {
   category: string;
   amount_paise: number;
   paid_by: string;
-  split: 'equal' | 'exact';
+  split: GroupSplit;
   participants: string[];
   shares: Record<string, number>;
+  weights?: Record<string, number>;
   occurred_on: string;
   note?: string | null;
   account_id?: string | null;
@@ -539,3 +548,71 @@ export type AskReply = {
 };
 
 export type MerchantCategory = { merchant: string; kind: 'expense' | 'income'; category: string };
+
+// Khata K2: splitting with one person, and a person's history ---------------------------
+
+export type SplitMethod = 'equal' | 'theirs' | 'shares';
+
+export type SplitInput = {
+  client_key: string;
+  person: string;
+  description: string;
+  category: string;
+  amount_paise: number;
+  paid_by_me: boolean;
+  method: SplitMethod;
+  their_share_paise?: number | null;
+  my_weight?: number | null;
+  their_weight?: number | null;
+  /** Needed when the user paid. */
+  account_id?: string | null;
+  occurred_on: string;
+  note?: string | null;
+};
+
+export type Split = {
+  id: string;
+  client_key: string;
+  person: string;
+  description: string;
+  category: string;
+  amount_paise: number;
+  paid_by_me: boolean;
+  method: SplitMethod;
+  my_share_paise: number;
+  their_share_paise: number;
+  my_weight: number | null;
+  their_weight: number | null;
+  account_id: string | null;
+  occurred_on: string;
+  note: string | null;
+  khata_entry_id: string | null;
+  created_at: string;
+};
+
+export type HistoryKind = 'lend' | 'borrow' | 'paid_you' | 'you_paid' | 'split' | 'group_expense' | 'group_settlement';
+
+/** One row of a person's history. Numbers only: the app writes the words. */
+export type HistoryItem = {
+  kind: HistoryKind;
+  occurred_on: string;
+  amount_paise: number;
+  /** Personal rows: the change to what they owe you, and the personal balance after it. */
+  delta_paise?: number | null;
+  balance_paise?: number | null;
+  account_name?: string | null;
+  due_on?: string | null;
+  note?: string | null;
+  khata_entry_id?: string | null;
+  split_id?: string | null;
+  description?: string | null;
+  paid_by_me?: boolean | null;
+  my_share_paise?: number | null;
+  their_share_paise?: number | null;
+  group_id?: string | null;
+  group_name?: string | null;
+  group_icon?: string | null;
+  group_expense_id?: string | null;
+};
+
+export type PersonDetail = { person: KhataPerson; history: HistoryItem[] };

@@ -1,15 +1,15 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, Switch, Text, TouchableOpacity, View } from 'react-native';
 
-import { COLORS, FONT, ROLES, TYPE } from '@/features/money/palette';
+import { COLORS, FONT, ROLES, TYPE, useDashboardTheme } from '@/features/money/palette';
 import { toErrorMessage } from '@/lib/api';
 import { PrimaryButton, SecondaryButton } from '../components/ui';
 import { formatDate, toISODate } from '../dates';
 import { expenseMeta, memberLine, myBalanceLine, nameIn, stepLine } from '../groups/model';
 import { useSharedFlows } from '../groups/useSharedFlows';
-import { useArchiveGroup, useGroup, useNetWorth, useToday } from '../hooks';
+import { useArchiveGroup, useGroup, useNetWorth, useToday, useUpdateGroup } from '../hooks';
 import { DetailScreen, Headline, SignedIn } from '../month/parts';
 import { useRupees } from '../privacy';
 import { CardError, EmptyState, GhostChip, Skeleton, TodayCard } from '../today/parts';
@@ -37,6 +37,8 @@ function GroupBody({ id }: { id: string }) {
   const accounts = useNetWorth(todayISO).data?.accounts ?? [];
   const flows = useSharedFlows({ accounts });
   const archive = useArchiveGroup();
+  const update = useUpdateGroup();
+  const theme = useDashboardTheme();
   const [refreshing, setRefreshing] = useState(false);
   const openedParam = useRef(false);
   const refresh = async () => {
@@ -72,6 +74,16 @@ function GroupBody({ id }: { id: string }) {
   }
 
   const me = d.members.find((m) => m.is_me);
+  // Khata K2: with three or more people, the fewest payments can differ from who owes whom.
+  const simplify = d.group.simplify !== false;
+  const canSimplify = d.members.filter((m) => !m.removed).length > 2;
+  const setSimplify = async (on: boolean) => {
+    try {
+      await update.mutateAsync({ id: d.group.id, name: d.group.name, icon: d.group.icon, simplify: on, add_members: [], remove_members: [] });
+    } catch (err) {
+      Alert.alert("Couldn't change it", toErrorMessage(err, 'Please try again.'));
+    }
+  };
   const confirmArchive = () =>
     Alert.alert(`Archive ${d.group.name}?`, 'It leaves your groups. Its history stays in Transactions.', [
       { text: 'Keep it', style: 'cancel' },
@@ -110,8 +122,25 @@ function GroupBody({ id }: { id: string }) {
           ))}
       </TodayCard>
 
-      {d.settle_up.length ? (
+      {d.settle_up.length || canSimplify ? (
         <TodayCard title="To settle up">
+          {canSimplify ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48 }}>
+              <Text style={{ flex: 1, fontFamily: FONT.regular, fontSize: 12.5, lineHeight: 18, color: COLORS.muted }}>
+                {simplify ? 'Shown as the fewest payments. Turn off to see who owes whom.' : 'Shown as who owes whom. Turn on for the fewest payments.'}
+              </Text>
+              <Switch
+                accessibilityLabel="Fewest payments"
+                value={simplify}
+                disabled={update.isPending}
+                onValueChange={(on) => void setSimplify(on)}
+                trackColor={{ true: theme.accent, false: COLORS.border }}
+              />
+            </View>
+          ) : null}
+          {d.settle_up.length === 0 ? (
+            <Text style={{ fontFamily: FONT.medium, fontSize: 14, color: COLORS.muted, minHeight: 36 }}>Everyone is square.</Text>
+          ) : null}
           {d.settle_up.map((s) => (
             <TouchableOpacity
               key={`${s.from_member}:${s.to_member}`}

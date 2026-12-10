@@ -135,6 +135,17 @@ export const useKhata = () =>
 export const useKhataPeople = (today: string) =>
   useQuery({ queryKey: ['money', 'khata-people', today], queryFn: () => moneyApi.fetchKhataPeople(today) });
 
+/** Khata K2: the Person screen. */
+export const usePerson = (name: string | null, today: string) =>
+  useQuery({
+    queryKey: ['money', 'person', name, today],
+    queryFn: () => moneyApi.fetchPerson(name ?? '', today),
+    enabled: !!name,
+  });
+
+export const useSplit = (id: string | null) =>
+  useQuery({ queryKey: ['money', 'split', id], queryFn: () => moneyApi.fetchSplit(id ?? ''), enabled: id !== null });
+
 export const useTrend = (today: string) =>
   useQuery({ queryKey: ['money', 'trend', today], queryFn: () => moneyApi.fetchTrend(today) });
 
@@ -176,6 +187,9 @@ export const useAddGroupExpense = () => useMoneyMutation(moneyApi.addGroupExpens
 export const useEditGroupExpense = () => useMoneyMutation(moneyApi.editGroupExpense);
 export const useSetGroupEntryDeleted = () => useMoneyMutation(moneyApi.setGroupEntryDeleted);
 export const useAddGroupSettlement = () => useMoneyMutation(moneyApi.addGroupSettlement);
+export const useAddSplit = () => useMoneyMutation(moneyApi.addSplit);
+export const useEditSplit = () => useMoneyMutation(moneyApi.editSplit);
+export const useSetSplitDeleted = () => useMoneyMutation(moneyApi.setSplitDeleted);
 export const useCreateJar = () => useMoneyMutation(moneyApi.createJar);
 export const useUpdateJar = () => useMoneyMutation(moneyApi.updateJar);
 export const useMoveJar = () => useMoneyMutation(moneyApi.moveJar);

@@ -42,6 +42,9 @@ import type {
   GroupSettlement,
   GroupSettlementInput,
   PersonSettleInput,
+  PersonDetail,
+  Split,
+  SplitInput,
 } from '@/features/money/types';
 
 export async function fetchSpends(start: string, end: string): Promise<Spend[]> {
@@ -61,6 +64,11 @@ export async function fetchKhata(): Promise<KhataEntry[]> {
 
 export async function fetchKhataPeople(today: string): Promise<KhataPeople> {
   return (await api.get<KhataPeople>('/money/khata/people', { params: { today } })).data;
+}
+
+/** Khata K2: one person's balance and history, newest first. */
+export async function fetchPerson(name: string, today: string): Promise<PersonDetail> {
+  return (await api.get<PersonDetail>('/money/khata/person', { params: { name, today } })).data;
 }
 
 export async function addKhata(input: KhataInput): Promise<KhataEntry> {
@@ -347,6 +355,8 @@ export async function updateGroup({
   id: string;
   name: string;
   icon: string;
+  /** Leave out to keep it as it is. */
+  simplify?: boolean;
   add_members: string[];
   remove_members: string[];
 }): Promise<Group> {
@@ -417,4 +427,24 @@ export async function fetchMerchantCategories(): Promise<import('./types').Merch
 /** Long-press fix (suggestion 18); remember applies it to the merchant from now on. */
 export async function fixCategory({ id, category, remember }: { id: string; category: string; remember: boolean }): Promise<LedgerTxn> {
   return (await api.post<LedgerTxn>(`/money/transactions/${id}/category`, { category, remember })).data;
+}
+
+// Khata K2: split with one person -------------------------------------------------------------
+
+export async function fetchSplit(id: string): Promise<Split> {
+  return (await api.get<Split>(`/money/splits/${id}`)).data;
+}
+
+export async function addSplit({ today, ...input }: SplitInput & { today: string }): Promise<Split> {
+  return (await api.post<Split>('/money/splits', input, { params: { today } })).data;
+}
+
+export async function editSplit({ id, today, ...input }: SplitInput & { id: string; today: string }): Promise<Split> {
+  return (await api.put<Split>(`/money/splits/${id}`, input, { params: { today } })).data;
+}
+
+/** Delete (or Undo with restore) a split with its rows. */
+export async function setSplitDeleted({ id, deleted }: { id: string; deleted: boolean }): Promise<void> {
+  if (deleted) await api.delete(`/money/splits/${id}`);
+  else await api.post(`/money/splits/${id}/restore`);
 }

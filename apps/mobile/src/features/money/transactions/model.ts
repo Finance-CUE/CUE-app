@@ -36,8 +36,11 @@ export function loggedTime(createdAt: string): string {
 const nameOf = (accounts: Map<string, Account>, id: string | null) => (id ? accounts.get(id)?.name : undefined);
 const join = (...parts: (string | undefined | null)[]) => parts.filter(Boolean).join(' · ');
 
-/** A group expense's one row: the user's share and what they paid (collapseGroupRows). */
-export type GroupRowTxn = LedgerTxn & { group_share_paise?: number; group_paid_paise?: number };
+/** A group expense's or split's one row: the user's share and what they paid (collapseGroupRows). */
+export type GroupRowTxn = LedgerTxn & { group_share_paise?: number; group_paid_paise?: number; split_person?: string };
+
+/** The bill a row belongs to: a group expense, or a split with one person (K2). */
+const billOf = (t: LedgerTxn) => t.group_expense_id ?? (t.split_id ? `split:${t.split_id}` : null);
 
 /**
  * A group expense writes up to two ledger rows (your share, and what others owe
@@ -49,24 +52,33 @@ export function collapseGroupRows(txns: LedgerTxn[]): GroupRowTxn[] {
   const byExpense = new Map<string, LedgerTxn[]>();
   const out: GroupRowTxn[] = [];
   for (const t of txns) {
-    if (!t.group_expense_id) {
+    const bill = billOf(t);
+    if (!bill) {
       out.push(t);
       continue;
     }
-    const list = byExpense.get(t.group_expense_id);
+    const list = byExpense.get(bill);
     if (list) list.push(t);
     else {
-      byExpense.set(t.group_expense_id, [t]);
+      byExpense.set(bill, [t]);
       out.push(t); // a placeholder, replaced below in the same position
     }
   }
   return out.map((t) => {
-    if (!t.group_expense_id) return t;
-    const rows = byExpense.get(t.group_expense_id) ?? [t];
+    const bill = billOf(t);
+    if (!bill) return t;
+    const rows = byExpense.get(bill) ?? [t];
     const share = rows.find((r) => r.type === 'expense');
     const paid = rows.filter((r) => r.account_id).reduce((s, r) => s + r.amount_paise, 0);
     const rep = share ?? rows[0];
-    return { ...rep, group_share_paise: share?.amount_paise ?? 0, group_paid_paise: paid };
+    // A split's lend or borrow row carries the person's name, like every Khata row.
+    const loan = t.split_id ? rows.find((r) => r.type === 'lend' || r.type === 'borrow') : undefined;
+    return {
+      ...rep,
+      group_share_paise: share?.amount_paise ?? 0,
+      group_paid_paise: paid,
+      ...(loan ? { split_person: loan.description ?? undefined, ...(share ? {} : { description: null }) } : {}),
+    };
   });
 }
 
@@ -85,6 +97,19 @@ export function rowFor(t: GroupRowTxn, accounts: Map<string, Account>, fmt: Fmt,
     row = {
       title: t.description ?? 'Group expense',
       subtitle: join(group, share > 0 ? `Your share ${fmt(share)}` : 'Not your share', paid === 0 ? 'someone else paid' : account),
+      amount: paid > 0 ? `− ${fmt(paid)} paid` : `− ${fmt(share)}`,
+      tone: 'ink',
+    };
+    return { ...row, spoken: `${row.title}, ${row.amount.replace('−', 'minus')}, ${row.subtitle}` };
+  }
+  if (t.split_id) {
+    // "Dinner · Split with Megha · Your share ₹750", "−₹1,500 paid".
+    const share = t.group_share_paise ?? 0;
+    const paid = t.group_paid_paise ?? 0;
+    const who = t.split_person ?? 'someone';
+    row = {
+      title: t.description ?? `Split with ${who}`,
+      subtitle: join(`Split with ${who}`, share > 0 ? `Your share ${fmt(share)}` : 'Not your share', paid === 0 ? `${who} paid` : account),
       amount: paid > 0 ? `− ${fmt(paid)} paid` : `− ${fmt(share)}`,
       tone: 'ink',
     };
@@ -218,7 +243,7 @@ export function applyFilters(txns: LedgerTxn[], f: Filters): LedgerTxn[] {
 }
 
 /** The Quick Add form edits and duplicates these in P0; Khata rows are changed in Khata. */
-export const isEditable = (t: LedgerTxn) => !t.group_id && ['expense', 'income', 'transfer'].includes(t.type);
+export const isEditable = (t: LedgerTxn) => !t.group_id && !t.split_id && ['expense', 'income', 'transfer'].includes(t.type);
 export const canDuplicate = isEditable;
 export const isDeletable = (t: LedgerTxn) => !t.group_id && (isEditable(t) || t.type === 'refund' || t.type === 'adjustment');
 

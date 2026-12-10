@@ -6,6 +6,7 @@ import { Toast, type ToastMessage } from '../components/Toast';
 import { toISODate } from '../dates';
 import { useGroups, useKhataPeople, useSetGroupEntryDeleted, useToday } from '../hooks';
 import { KhataSheet } from '../sheets/KhataSheet';
+import { SplitSheet, type SplitTarget } from '../sheets/SplitSheet';
 import type { Account, Direction, GroupDetail, GroupExpense } from '../types';
 import { GroupExpenseSheet } from './GroupExpenseSheet';
 import { GroupFormSheet } from './GroupFormSheet';
@@ -16,11 +17,13 @@ type Open =
   | { name: 'expense'; groupId: string | null; expense: GroupExpense | null }
   | { name: 'settle'; preset: SettlementPreset | null }
   | { name: 'group'; detail: GroupDetail | null }
+  | { name: 'split'; target: NonNullable<SplitTarget> }
   | null;
 
 /**
  * Shared money's sheets (spec P3), used by Quick Add, Khata and the group
- * screen: Lend, Borrow, Group Expense, Settlement and New / Edit group, with a
+ * screen: Lend, Borrow, Group Expense, Settlement, New / Edit group and (K2) a
+ * split with one person, with a
  * 5-second Undo after deleting a group expense. One sheet at a time. Render
  * `elements` once, outside any scroll view.
  */
@@ -94,6 +97,12 @@ export function useSharedFlows({ accounts, onGroupCreated }: { accounts: Account
           if (open?.name === 'group' && !open.detail) onGroupCreated?.(id);
         }}
       />
+      <SplitSheet
+        target={open?.name === 'split' ? open.target : null}
+        accounts={accounts}
+        onClose={close}
+        onDone={(text, undo) => setToast({ id: `split:${Date.now()}`, text, ...(undo ? { action: { label: 'Undo', onPress: undo } } : {}) })}
+      />
       <Toast toast={toast} onDone={clearToast} />
     </>
   );
@@ -104,6 +113,8 @@ export function useSharedFlows({ accounts, onGroupCreated }: { accounts: Account
     openGroupExpense: (groupId: string | null = null, expense: GroupExpense | null = null) => setOpen({ name: 'expense', groupId, expense }),
     openSettlement: (preset: SettlementPreset | null = null) => setOpen({ name: 'settle', preset }),
     openGroupForm: (detail: GroupDetail | null = null) => setOpen({ name: 'group', detail }),
+    /** Khata K2: a new split with this person, or edit one. */
+    openSplit: (target: NonNullable<SplitTarget>) => setOpen({ name: 'split', target }),
     deleteSettlement: async (id: string) => {
       try {
         await setDeleted.mutateAsync({ kind: 'settlements', id, deleted: true });

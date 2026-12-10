@@ -11,7 +11,6 @@ import { useSharedFlows } from '../groups/useSharedFlows';
 import { useGroups, useKhataPeople, useNetWorth, useToday } from '../hooks';
 import { directionWord, personalOpen, personSentence, personSubline, sortPeople } from '../khata';
 import { useRupees } from '../privacy';
-import { PersonSheet } from '../sheets/PersonSheet';
 import { LightButton } from '../today/parts';
 import type { KhataPerson } from '../types';
 
@@ -58,15 +57,9 @@ export function KhataScreen() {
   const groups = useGroups();
   const accounts = useNetWorth(today).data?.accounts ?? [];
   const flows = useSharedFlows({ accounts, onGroupCreated: (id) => router.push(`/group/${id}` as Href) });
-  // The key, not the object, so the sheet reflects refreshed data.
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
 
   const data = peopleQuery.data;
   const everyone = sortPeople(data?.people ?? [], today);
-  const selected = everyone.find((p) => p.key === selectedKey);
-  useEffect(() => {
-    if (selectedKey !== null && !selected && peopleQuery.isSuccess) setSelectedKey(null);
-  }, [selectedKey, selected, peopleQuery.isSuccess]);
 
   const owesYou = everyone.filter((p) => p.net_paise > 0);
   const youOwe = everyone.filter((p) => p.net_paise < 0);
@@ -77,10 +70,9 @@ export function KhataScreen() {
     footerShownThisSession = true;
   }, []);
 
-  const pay = (p: KhataPerson, fromThem: boolean) => {
-    setSelectedKey(null);
-    flows.openSettlement({ kind: 'person', person: p.name, fromThem });
-  };
+  const pay = (p: KhataPerson, fromThem: boolean) => flows.openSettlement({ kind: 'person', person: p.name, fromThem });
+  // Khata K2: a person opens their own screen, with the whole history.
+  const openPerson = (p: KhataPerson) => router.push(`/person/${encodeURIComponent(p.name)}` as Href);
 
   const personRow = (p: KhataPerson) => {
     const sub = personSubline(p, today);
@@ -92,7 +84,7 @@ export function KhataScreen() {
         accessibilityRole="button"
         accessibilityLabel={`${personSentence(p.name, p.net_paise, formatRupees)}${sub ? `, ${sub.text}` : ''}`}
         accessibilityHint={canPay ? 'Long press to record a payment' : undefined}
-        onPress={() => setSelectedKey(p.key)}
+        onPress={() => openPerson(p)}
         onLongPress={canPay ? () => pay(p, side) : undefined}
         activeOpacity={0.7}
         style={{ minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 }}>
@@ -223,6 +215,7 @@ export function KhataScreen() {
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
               <LightButton label="Lend" onPress={() => flows.openLend('lent')} />
               <LightButton label="Borrow" onPress={() => flows.openLend('borrowed')} />
+              <LightButton label="Split a bill" onPress={() => flows.openSplit({ person: '' })} />
             </View>
           </>
         ) : (
@@ -268,20 +261,6 @@ export function KhataScreen() {
       <Fab
         accessibilityLabel={tab === 'people' ? 'Lend or borrow' : 'Add a group expense'}
         onPress={() => (tab === 'people' ? flows.openLend('lent') : g && g.groups.length ? flows.openGroupExpense(null) : flows.openGroupForm(null))}
-      />
-      <PersonSheet
-        person={selected}
-        today={today}
-        onClose={() => setSelectedKey(null)}
-        onPay={pay}
-        onLend={(p, direction) => {
-          setSelectedKey(null);
-          flows.openLend(direction, { person: p.name });
-        }}
-        onOpenGroup={(id) => {
-          setSelectedKey(null);
-          router.push(`/group/${id}` as Href);
-        }}
       />
       {flows.elements}
     </View>

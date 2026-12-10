@@ -62,7 +62,7 @@ export type ExpenseForm = {
   description: string;
   amountPaise: number | null;
   paidBy: string | null;
-  split: 'equal' | 'exact';
+  split: 'equal' | 'exact' | 'shares';
   participants: string[];
   shares: Record<string, number>;
   meId: string | null;
@@ -78,7 +78,7 @@ export function validateExpense(f: ExpenseForm, today: string, fmt: Fmt): Expens
   if (!f.description.trim()) e.description = 'Say what it was for.';
   if (!f.amountPaise || f.amountPaise <= 0) e.amount = 'Enter an amount above ₹0.';
   if (!f.paidBy) e.paidBy = 'Choose who paid.';
-  if (f.split === 'equal' && f.participants.length === 0) e.split = 'Choose the people sharing it.';
+  if (f.split !== 'exact' && f.participants.length === 0) e.split = 'Choose the people sharing it.';
   if (f.split === 'exact' && f.amountPaise) {
     const left = exactLeft(f.amountPaise, f.shares);
     if (left > 0) e.split = `${fmt(left)} left to assign.`;
@@ -91,7 +91,8 @@ export function validateExpense(f: ExpenseForm, today: string, fmt: Fmt): Expens
 }
 
 /** "Megha paid · split equally between 3" for an expense row on the group screen. */
-export function expenseMeta(detail: Pick<GroupDetail, 'members'>, paidBy: string, split: 'equal' | 'exact', people: number): string {
+export function expenseMeta(detail: Pick<GroupDetail, 'members'>, paidBy: string, split: 'equal' | 'exact' | 'shares', people: number): string {
   const who = nameIn(detail, paidBy);
-  return `${who === 'You' ? 'You' : who} paid · ${split === 'equal' ? `split equally between ${people}` : 'split by amounts'}`;
+  const how = split === 'equal' ? `split equally between ${people}` : split === 'shares' ? `split by shares between ${people}` : 'split by amounts';
+  return `${who === 'You' ? 'You' : who} paid · ${how}`;
 }
