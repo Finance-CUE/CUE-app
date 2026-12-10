@@ -62,6 +62,8 @@ class GroupBook:
     names: dict[str, str]  # member id -> name
     expenses: list[G.Expense]
     settlements: list[G.Settlement]
+    # Khata K2: false when the group shows who owes whom instead of the fewest payments.
+    simplify: bool = True
 
 
 def personal_parts(txns: Iterable[Txn], entry_person: dict[str, str], day: date) -> dict[str, tuple[str, int]]:
@@ -81,9 +83,8 @@ def personal_parts(txns: Iterable[Txn], entry_person: dict[str, str], day: date)
 
 def group_parts(book: GroupBook) -> list[tuple[str, int]]:
     """(name, paise) for each payment in the group's plan that involves the user."""
-    bal = G.balances(book.names.keys(), book.expenses, book.settlements)
     out: list[tuple[str, int]] = []
-    for frm, to, amount in G.settle_up(bal):
+    for frm, to, amount in G.plan(book.names.keys(), book.expenses, book.settlements, book.simplify):
         if to == book.me:
             out.append((book.names[frm], amount))
         elif frm == book.me:

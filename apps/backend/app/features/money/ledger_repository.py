@@ -613,6 +613,33 @@ class LedgerRepository(MoneyRepository):
         )
         return result is True
 
+    # One-person splits (sql/017) ----------------------------------------------------
+
+    async def list_splits(self, user_id: str, include_deleted: bool = False) -> list[dict]:
+        extra = {} if include_deleted else {"deleted_at": "is.null"}
+        return await self._list("splits", user_id, "occurred_on.desc,created_at.desc", **extra)
+
+    async def get_split(self, user_id: str, split_id: str) -> dict | None:
+        rows = await self._request(
+            "GET",
+            "splits",
+            params={"id": f"eq.{_uid(split_id)}", "user_id": f"eq.{_uid(user_id)}", "select": "*"},
+        )
+        return rows[0] if rows else None
+
+    async def put_split(self, user_id: str, split: dict, txns: list[dict]) -> dict | None:
+        """Create or replace a split with its Khata entry and ledger rows, atomically."""
+        row = await self._rpc("put_split", {"p_user": _uid(user_id), "p_split": split, "p_txns": txns})
+        return row if row and row.get("id") is not None else None
+
+    async def set_split_deleted(self, user_id: str, split_id: str, deleted: bool) -> bool:
+        result = await self._request(
+            "POST",
+            "rpc/set_split_deleted",
+            json={"p_user": _uid(user_id), "p_id": _uid(split_id), "p_deleted": deleted},
+        )
+        return result is True
+
     # Notes and category learning (sql/015) --------------------------------------------
 
     async def list_note_log(self, user_id: str) -> list[dict]:

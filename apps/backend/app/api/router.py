@@ -10,6 +10,7 @@ from app.features.money.ledger_router import router as ledger_router
 from app.features.money.people_router import router as people_router
 from app.features.money.router import profile_router, router as money_router
 from app.features.money.schedule_router import router as schedule_router
+from app.features.money.splits_router import router as splits_router
 
 api_router = APIRouter(prefix="/api/v1")
 api_router.include_router(auth_router)
@@ -21,5 +22,6 @@ api_router.include_router(schedule_router)
 api_router.include_router(flows_router)
 api_router.include_router(jars_router)
 api_router.include_router(groups_router)
+api_router.include_router(splits_router)
 api_router.include_router(insights_router)
 api_router.include_router(profile_router)

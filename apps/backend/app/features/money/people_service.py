@@ -43,7 +43,8 @@ class PeopleData:
                 for s in self.settlements
                 if s["group_id"] == gid and date.fromisoformat(str(s["occurred_on"])[:10]) <= day
             ]
-            out.append(P.GroupBook(gid, me, {m["id"]: m["name"] for m in mine}, expenses, settlements))
+            simplify = self.groups[gid].get("simplify", True) is not False
+            out.append(P.GroupBook(gid, me, {m["id"]: m["name"] for m in mine}, expenses, settlements, simplify))
         return out
 
     def entry_person(self) -> dict[str, str]:

@@ -1,25 +1,32 @@
 """Khata People (Khata spec K1): one balance per person across personal Khata
 and every group, with where it comes from and the open entries behind it."""
 
-from fastapi import APIRouter, Request
+from datetime import date
+from typing import Annotated
+
+from fastapi import APIRouter, Query, Request, status
 
 from app.features.assessment.router import UserId
 from app.features.auth.router import limiter
 from app.features.money.ledger_repository import to_ledger_txn
-from app.features.money.ledger_router import Repo, Today
-from app.features.money.ledger_schemas import KhataPeopleOut, KhataPersonOut, OpenEntryOut, PersonPartOut
+from app.features.money.ledger_router import Repo, Today, _fail
+from app.features.money.ledger_schemas import (
+    HistoryItemOut,
+    KhataPeopleOut,
+    KhataPersonOut,
+    OpenEntryOut,
+    PersonDetailOut,
+    PersonPartOut,
+)
 from app.features.money.people import person_key, split
-from app.features.money.people_service import load_people_data
+from app.features.money.people_service import PeopleData, load_people_data
 
 router = APIRouter(prefix="/money/khata", tags=["khata"])
 
 
-@router.get("/people")
-@limiter.limit("120/minute")
-async def khata_people(request: Request, today: Today, user_id: UserId, repo: Repo) -> KhataPeopleOut:
-    rows = await repo.list_transactions(user_id)
+def _people_out(rows: list[dict], data: PeopleData, today: date):
+    """(people as computed, people as sent): balances, parts and open entries."""
     txns = [to_ledger_txn(r) for r in rows]
-    data = await load_people_data(repo, user_id)
     everyone = data.people(txns, today)
 
     # Open personal entries, with part payments taken off.
@@ -66,8 +73,131 @@ async def khata_people(request: Request, today: Today, user_id: UserId, repo: Re
             )
         )  # fmt: skip
 
+    return everyone, people
+
+
+@router.get("/people")
+@limiter.limit("120/minute")
+async def khata_people(request: Request, today: Today, user_id: UserId, repo: Repo) -> KhataPeopleOut:
+    rows = await repo.list_transactions(user_id)
+    data = await load_people_data(repo, user_id)
+    everyone, people = _people_out(rows, data, today)
     s = split(everyone)
     return KhataPeopleOut(
         owed_to_you_paise=s.owed_paise, owed_count=s.owed_count, you_owe_paise=s.owe_paise, owe_count=s.owe_count,
         people=people,
     )  # fmt: skip
+
+
+_PERSONAL_KIND = {"lend": "lend", "borrow": "borrow", "repayment_received": "paid_you", "repayment_made": "you_paid"}
+_PERSONAL_SIGN = {"lend": 1, "borrow": -1, "repayment_received": -1, "repayment_made": 1}
+
+
+def _day(value) -> str:
+    return str(value)[:10]
+
+
+@router.get("/person")
+@limiter.limit("120/minute")
+async def khata_person(
+    request: Request,
+    name: Annotated[str, Query(min_length=1, max_length=60)],
+    today: Today,
+    user_id: UserId,
+    repo: Repo,
+) -> PersonDetailOut:
+    """One person's balance and history (Khata spec K2, Person screen).
+
+    Personal rows carry the change and the running personal balance. Group rows
+    (expenses you both share, payments between you) carry no running balance:
+    a group's simplified plan isn't a sum of its entries.
+    """
+    key = person_key(name)
+    rows = await repo.list_transactions(user_id)
+    data = await load_people_data(repo, user_id)
+    _, people = _people_out(rows, data, today)
+    person = next((p for p in people if p.key == key), None)
+    if person is None:
+        raise _fail(status.HTTP_404_NOT_FOUND, "This person isn't in your Khata any more. Pull down to refresh.")
+
+    entries = {e["id"]: e for e in data.entries if person_key(e["person"]) == key}
+    splits = {x["id"]: x for x in await repo.list_splits(user_id)}
+    accounts = {a["id"]: a["name"] for a in await repo.list_accounts(user_id)}
+    today_s = today.isoformat()
+
+    # Personal Khata, oldest first for the running balance.
+    personal = sorted(
+        (
+            t for t in rows
+            if t.get("khata_entry_id") in entries and t["type"] in _PERSONAL_SIGN
+            and t.get("group_id") is None and _day(t["occurred_on"]) <= today_s
+        ),
+        key=lambda t: (_day(t["occurred_on"]), str(t["created_at"])),
+    )  # fmt: skip
+    items: list[tuple[str, str, HistoryItemOut]] = []
+    balance = 0
+    for t in personal:
+        amount = int(t["amount_paise"])
+        delta = _PERSONAL_SIGN[t["type"]] * amount
+        balance += delta
+        entry = entries[t["khata_entry_id"]]
+        sp = splits.get(t.get("split_id") or "")
+        common = dict(
+            occurred_on=_day(t["occurred_on"]), delta_paise=delta, balance_paise=balance,
+            account_name=accounts.get(t.get("account_id") or ""), note=t.get("note"),
+            khata_entry_id=t["khata_entry_id"],
+        )  # fmt: skip
+        if sp is not None:
+            item = HistoryItemOut(
+                kind="split", amount_paise=int(sp["amount_paise"]), split_id=sp["id"], description=sp["description"],
+                paid_by_me=sp["paid_by_me"], my_share_paise=int(sp["my_share_paise"]),
+                their_share_paise=int(sp["amount_paise"]) - int(sp["my_share_paise"]), **common,
+            )  # fmt: skip
+        else:
+            due = entry.get("due_on") if t["type"] in ("lend", "borrow") else None
+            item = HistoryItemOut(
+                kind=_PERSONAL_KIND[t["type"]], amount_paise=amount, due_on=due,
+                description=t.get("description") or (entry.get("note") if t["type"] in ("lend", "borrow") else None),
+                **common,
+            )  # fmt: skip
+        items.append((_day(t["occurred_on"]), str(t["created_at"]), item))
+
+    # Groups: expenses you both share in, and payments between you two.
+    for gid, g in data.groups.items():
+        mine = [m for m in data.members if m["group_id"] == gid]
+        me = next((m["id"] for m in mine if m["is_me"]), None)
+        them = {m["id"] for m in mine if not m["is_me"] and person_key(m["name"]) == key}
+        if me is None or not them:
+            continue
+        place = dict(group_id=gid, group_name=g["name"], group_icon=g.get("icon"))
+        for e in data.expenses:
+            if e["group_id"] != gid or _day(e["occurred_on"]) > today_s:
+                continue
+            shares = {s["member_id"]: int(s["share_paise"]) for s in e.get("group_expense_shares") or []}
+            their_share = sum(v for m, v in shares.items() if m in them)
+            i_paid, they_paid = e["paid_by"] == me, e["paid_by"] in them
+            if not ((i_paid and their_share > 0) or (they_paid and shares.get(me, 0) > 0)):
+                continue
+            item = HistoryItemOut(
+                kind="group_expense", occurred_on=_day(e["occurred_on"]), amount_paise=int(e["amount_paise"]),
+                description=e["description"], paid_by_me=i_paid, my_share_paise=shares.get(me, 0),
+                their_share_paise=their_share, note=e.get("note"), group_expense_id=e["id"], **place,
+            )  # fmt: skip
+            items.append((_day(e["occurred_on"]), str(e["created_at"]), item))
+        for s in data.settlements:
+            if s["group_id"] != gid or _day(s["occurred_on"]) > today_s:
+                continue
+            pair = (s["from_member"] == me and s["to_member"] in them) or (
+                s["from_member"] in them and s["to_member"] == me
+            )
+            if not pair:
+                continue
+            item = HistoryItemOut(
+                kind="group_settlement", occurred_on=_day(s["occurred_on"]), amount_paise=int(s["amount_paise"]),
+                paid_by_me=s["from_member"] == me, account_name=accounts.get(s.get("account_id") or ""),
+                note=s.get("note"), **place,
+            )  # fmt: skip
+            items.append((_day(s["occurred_on"]), str(s["created_at"]), item))
+
+    items.sort(key=lambda x: (x[0], x[1]), reverse=True)
+    return PersonDetailOut(person=person, history=[x[2] for x in items])

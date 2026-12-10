@@ -60,6 +60,62 @@ def exact_shares(amount_paise: int, shares: dict[str, int]) -> dict[str, int]:
     return {m: v for m, v in shares.items() if v > 0}
 
 
+def weighted_shares(amount_paise: int, weights: dict[str, int], payer: str | None = None) -> dict[str, int]:
+    """Split by shares (Khata K2): amount × weight ÷ total weight, in paise. The
+    spare paise go to the payer when they share it, otherwise one each to the
+    first members."""
+    live = {m: w for m, w in weights.items() if w > 0}
+    if not live:
+        raise ValueError("Give at least one person a share.")
+    total = sum(live.values())
+    out = {m: amount_paise * w // total for m, w in live.items()}
+    spare = amount_paise - sum(out.values())
+    if payer in out:
+        out[payer] += spare
+    else:
+        for m in list(out)[:spare]:
+            out[m] += 1
+    return out
+
+
+def pairwise(expenses: Iterable[Expense], settlements: Iterable[Settlement]) -> list[tuple[str, str, int]]:
+    """Who owes whom without simplifying (Khata K2, the switch off): for each pair,
+    everything one owes the other across expenses and settlements, netted into
+    one payment (from, to, amount)."""
+    net: dict[tuple[str, str], int] = {}  # (a, b) with a < b: positive means a owes b
+
+    def add(debtor: str, creditor: str, amount: int) -> None:
+        if debtor == creditor or amount == 0:
+            return
+        if debtor < creditor:
+            net[(debtor, creditor)] = net.get((debtor, creditor), 0) + amount
+        else:
+            net[(creditor, debtor)] = net.get((creditor, debtor), 0) - amount
+
+    for e in expenses:
+        for m, share in e.shares.items():
+            add(m, e.paid_by, share)
+    for s in settlements:
+        # Paying back reduces what the payer owes the receiver.
+        add(s.to_member, s.from_member, s.amount_paise)
+    out = []
+    for (a, b), v in sorted(net.items()):
+        if v > 0:
+            out.append((a, b, v))
+        elif v < 0:
+            out.append((b, a, -v))
+    return sorted(out, key=lambda x: -x[2])
+
+
+def plan(
+    members: Iterable[str], expenses: list[Expense], settlements: list[Settlement], simplify: bool = True
+) -> list[tuple[str, str, int]]:
+    """Settle up: the fewest payments, or who owes whom per pair when simplify is off."""
+    if simplify:
+        return settle_up(balances(members, expenses, settlements))
+    return pairwise(expenses, settlements)
+
+
 def balances(members: Iterable[str], expenses: Iterable[Expense], settlements: Iterable[Settlement]) -> dict[str, int]:
     """Each member's balance: positive is owed to them, negative they owe. Sums to zero."""
     out = {m: 0 for m in members}

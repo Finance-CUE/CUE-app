@@ -69,6 +69,22 @@ class _Book:
             [_settlement(s) for s in self.settlements_of(group_id)],
         )
 
+    def simplify(self, group_id: str) -> bool:
+        return self.groups[group_id].get("simplify", True) is not False
+
+    def plan(self, group_id: str) -> list[tuple[str, str, int]]:
+        """Settle up: the fewest payments, or who owes whom when the switch is off (K2)."""
+        return G.plan(
+            [m["id"] for m in self.members_of(group_id)],
+            [_expense(e) for e in self.expenses_of(group_id)],
+            [_settlement(s) for s in self.settlements_of(group_id)],
+            self.simplify(group_id),
+        )
+
+
+def _weights(row: dict) -> dict[str, int]:
+    return {s["member_id"]: int(s["weight"]) for s in row.get("group_expense_shares") or [] if s.get("weight")}
+
 
 def _expense(row: dict) -> G.Expense:
     shares = {s["member_id"]: int(s["share_paise"]) for s in row.get("group_expense_shares") or []}
@@ -97,6 +113,7 @@ def _group_out(row: dict, book: _Book) -> GroupOut:
         my_balance_paise=book.balances(row["id"]).get(book.me(row["id"]), 0),
         member_count=len(book.members_of(row["id"], live_only=True)),
         created_at=row["created_at"],
+        simplify=book.simplify(row["id"]),
     )
 
 
@@ -178,7 +195,7 @@ async def group_detail(request: Request, group_id: EntityId, user_id: UserId, re
         expenses.append(
             GroupExpenseOut(
                 id=e["id"], description=e["description"], category=e["category"], amount_paise=x.amount_paise,
-                paid_by=x.paid_by, split=e["split"], shares=x.shares, my_share_paise=x.shares.get(me, 0),
+                paid_by=x.paid_by, split=e["split"], shares=x.shares, weights=_weights(e), my_share_paise=x.shares.get(me, 0),
                 occurred_on=e["occurred_on"], note=e.get("note"), account_id=e.get("account_id"),
                 created_at=e["created_at"],
             )
@@ -194,7 +211,7 @@ async def group_detail(request: Request, group_id: EntityId, user_id: UserId, re
     return GroupDetailOut(
         group=_group_out(row, book),
         members=members,
-        settle_up=[SettleStepOut(from_member=f, to_member=t, amount_paise=a) for f, t, a in G.settle_up(bal)],
+        settle_up=[SettleStepOut(from_member=f, to_member=t, amount_paise=a) for f, t, a in book.plan(row["id"])],
         expenses=expenses,
         settlements=settlements,
     )
@@ -218,7 +235,10 @@ async def edit_group(request: Request, group_id: EntityId, payload: GroupUpdate,
         if mid in used:
             raise _fail(status.HTTP_409_CONFLICT, f"{member['name']} has expenses in this group, so they stay.")
     try:
-        if await repo.update_group(user_id, row["id"], {"name": payload.name, "icon": payload.icon}) is None:
+        body = {"name": payload.name, "icon": payload.icon}
+        if payload.simplify is not None:
+            body["simplify"] = payload.simplify
+        if await repo.update_group(user_id, row["id"], body) is None:
             raise _gone()
         await repo.add_group_members(user_id, row["id"], names)
     except MoneyConflictError:
@@ -258,6 +278,10 @@ async def _expense_payload(
             if not people or any(p not in live for p in people) or len(set(people)) != len(people):
                 raise ValueError("Choose the people sharing it.")
             shares = G.equal_shares(data.amount_paise, people, str(data.paid_by))
+        elif data.split == "shares":
+            if not data.weights or any(k not in live for k in data.weights):
+                raise ValueError("Choose the people sharing it.")
+            shares = G.weighted_shares(data.amount_paise, data.weights, str(data.paid_by))
         else:
             if any(k not in live for k in data.shares):
                 raise ValueError("Someone in the split isn't in this group.")
@@ -282,7 +306,8 @@ async def _expense_payload(
         "note": data.note,
         "account_id": account,
     }
-    return body, [{"member_id": m, "share_paise": v} for m, v in shares.items()], rows
+    weights = data.weights if data.split == "shares" else {}
+    return body, [{"member_id": m, "share_paise": v, "weight": weights.get(m)} for m, v in shares.items()], rows
 
 
 @router.post("/{group_id}/expenses", status_code=status.HTTP_201_CREATED)
@@ -325,7 +350,8 @@ async def _one_expense(repo: LedgerRepository, user_id: str, expense_id: str) ->
     x = _expense(e)
     return GroupExpenseOut(
         id=e["id"], description=e["description"], category=e["category"], amount_paise=x.amount_paise,
-        paid_by=x.paid_by, split=e["split"], shares=x.shares, my_share_paise=x.shares.get(book.me(e["group_id"]), 0),
+        paid_by=x.paid_by, split=e["split"], shares=x.shares, weights=_weights(e),
+        my_share_paise=x.shares.get(book.me(e["group_id"]), 0),
         occurred_on=e["occurred_on"], note=e.get("note"), account_id=e.get("account_id"), created_at=e["created_at"],
     )  # fmt: skip
 

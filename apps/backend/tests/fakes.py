@@ -395,6 +395,7 @@ class FakeMoney(FakeLedger):
     def __init__(self) -> None:
         super().__init__()
         self.khata: dict[str, list[KhataEntry]] = {}
+        self.splits: list[dict] = []
         self.settled: dict[str, str] = {}
         self.due: dict[str, object] = {}
         self.subs: dict[str, list[Subscription]] = {}
@@ -402,6 +403,60 @@ class FakeMoney(FakeLedger):
         self.nudges: dict[str, Nudges] = {}
         self.template_calls: list[list[str]] = []
         self.templates_fail = False
+
+    # One-person splits (sql/017 put_split, set_split_deleted) ---------------------
+
+    async def list_splits(self, user_id, include_deleted=False):
+        return [x for x in self.splits if x["user_id"] == user_id and (include_deleted or x["deleted_at"] is None)]
+
+    async def get_split(self, user_id, split_id):
+        return next((x for x in self.splits if x["id"] == split_id and x["user_id"] == user_id), None)
+
+    async def put_split(self, user_id, split, txns):
+        mine = split["paid_by_me"]
+        owed = split["amount_paise"] - split["my_share_paise"] if mine else split["my_share_paise"]
+        direction = "lent" if mine else "borrowed"
+        if split.get("id") is None:
+            for x in self.splits:
+                if x["user_id"] == user_id and x["client_key"] == split["client_key"]:
+                    return x
+            entry = KhataEntry(id=key(), created_at=now(), direction=direction, person=split["person"].strip(),
+                               amount_paise=owed, note=split["description"])  # fmt: skip
+            self.khata.setdefault(user_id, []).append(entry)
+            row = {"id": key(), "user_id": user_id, "deleted_at": None, "created_at": now(),
+                   "khata_entry_id": entry.id, "my_weight": None, "their_weight": None, "note": None, **split}  # fmt: skip
+            self.splits.append(row)
+        else:
+            row = next((x for x in self.splits if x["id"] == split["id"] and x["deleted_at"] is None), None)
+            if row is None:
+                return None
+            row.update({k: v for k, v in split.items() if k != "client_key"})
+            entries = self.khata[user_id]
+            i = next(n for n, k in enumerate(entries) if k.id == row["khata_entry_id"])
+            entries[i] = entries[i].model_copy(update={"direction": direction, "person": split["person"].strip(),
+                                                       "amount_paise": owed, "note": split["description"]})  # fmt: skip
+            self.txns = [t for t in self.txns if t.get("split_id") != row["id"]]
+        for t in txns:
+            await self.add_transaction(user_id, {
+                **t, "occurred_on": row["occurred_on"], "split_id": row["id"],
+                "khata_entry_id": row["khata_entry_id"] if t["type"] in ("lend", "borrow") else None,
+            })  # fmt: skip
+        return row
+
+    async def set_split_deleted(self, user_id, split_id, deleted):
+        row = await self.get_split(user_id, split_id)
+        if row is None or (row["deleted_at"] is None) != deleted:
+            return False
+        stamp = now() if deleted else None
+        row["deleted_at"] = stamp
+        for t in self.txns:
+            if t.get("split_id") == split_id:
+                t["deleted_at"] = stamp
+        if deleted:
+            self.settled[row["khata_entry_id"]] = stamp
+        else:
+            self.settled.pop(row["khata_entry_id"], None)
+        return True
 
     # Khata (sql/011 add_khata_entry, settle_khata_entry) ---------------------------
 

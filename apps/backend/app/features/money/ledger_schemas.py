@@ -243,6 +243,8 @@ class TransactionOut(BaseModel):
     group_id: str | None = None
     group_expense_id: str | None = None
     group_settlement_id: str | None = None
+    # Khata K2: the one-person split this row belongs to.
+    split_id: str | None = None
     occurred_on: date
     created_at: datetime
     updated_at: datetime
@@ -524,6 +526,8 @@ class GroupCreate(_StrictRequest):
 class GroupUpdate(_StrictRequest):
     name: _JarName
     icon: _Icon
+    # Khata K2: Settle up as the fewest payments (default) or who owes whom.
+    simplify: StrictBool | None = None
     add_members: Annotated[list[_MemberName], Field(max_length=20)] = []
     # Only someone with nothing in the group yet can be removed.
     remove_members: Annotated[list[_Id], Field(max_length=20)] = []
@@ -537,10 +541,12 @@ class GroupExpenseIn(_StrictRequest):
     category: ExpenseCategory = "other"
     amount_paise: _Positive
     paid_by: _Id
-    split: Literal["equal", "exact"]
+    split: Literal["equal", "exact", "shares"]
     # Equal: the people sharing it. Exact: member id -> share in paise.
     participants: Annotated[list[_Id], Field(max_length=21)] = []
     shares: dict[str, Annotated[StrictInt, Field(ge=0, le=MAX_PAISE)]] = {}
+    # Shares (Khata K2): member id -> weight, for example 2 for a couple.
+    weights: dict[str, Annotated[StrictInt, Field(ge=1, le=99)]] = {}
     occurred_on: _BoundedDate
     note: _Note = None
     # The user's account, needed when the user paid.
@@ -578,6 +584,8 @@ class GroupOut(BaseModel):
     my_balance_paise: int
     member_count: int
     created_at: datetime
+    # Khata K2: Settle up shows the fewest payments (true) or who owes whom.
+    simplify: bool = True
 
 
 class GroupsOut(BaseModel):
@@ -594,8 +602,10 @@ class GroupExpenseOut(BaseModel):
     category: str
     amount_paise: int
     paid_by: str
-    split: Literal["equal", "exact"]
+    split: Literal["equal", "exact", "shares"]
     shares: dict[str, int]
+    # Shares only: member id -> weight.
+    weights: dict[str, int] = {}
     my_share_paise: int
     occurred_on: date
     note: str | None
@@ -726,3 +736,80 @@ class KhataPeopleOut(BaseModel):
     you_owe_paise: int
     owe_count: int
     people: list[KhataPersonOut]
+
+
+# Khata K2: one-person splits and a person's history ----------------------------------
+
+_PersonName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+
+
+class SplitIn(_StrictRequest):
+    """Expense › Split with someone: one person, no group (spec flow C)."""
+
+    client_key: _ClientKey
+    person: _PersonName
+    description: _Description
+    category: ExpenseCategory = "other"
+    amount_paise: _Positive
+    paid_by_me: StrictBool
+    # equal (default), theirs (their share typed), shares (weights).
+    method: Literal["equal", "theirs", "shares"] = "equal"
+    their_share_paise: Annotated[StrictInt, Field(ge=0, le=MAX_PAISE)] | None = None
+    my_weight: Annotated[StrictInt, Field(ge=1, le=99)] | None = None
+    their_weight: Annotated[StrictInt, Field(ge=1, le=99)] | None = None
+    # The user's account, needed when the user paid.
+    account_id: _Id | None = None
+    occurred_on: _BoundedDate
+    note: _Note = None
+
+
+class SplitOut(BaseModel):
+    id: str
+    client_key: str
+    person: str
+    description: str
+    category: str
+    amount_paise: int
+    paid_by_me: bool
+    method: Literal["equal", "theirs", "shares"]
+    my_share_paise: int
+    their_share_paise: int
+    my_weight: int | None = None
+    their_weight: int | None = None
+    account_id: str | None = None
+    occurred_on: date
+    note: str | None = None
+    khata_entry_id: str | None = None
+    created_at: datetime
+
+
+class HistoryItemOut(BaseModel):
+    """One row of a person's history. Numbers only: the app writes the words."""
+
+    kind: Literal["lend", "borrow", "paid_you", "you_paid", "split", "group_expense", "group_settlement"]
+    occurred_on: date
+    amount_paise: int
+    # Personal rows: the change to what they owe you, and the running personal balance after it.
+    delta_paise: int | None = None
+    balance_paise: int | None = None
+    account_name: str | None = None
+    due_on: date | None = None
+    note: str | None = None
+    khata_entry_id: str | None = None
+    split_id: str | None = None
+    # Splits and group expenses.
+    description: str | None = None
+    paid_by_me: bool | None = None
+    my_share_paise: int | None = None
+    their_share_paise: int | None = None
+    # Group rows.
+    group_id: str | None = None
+    group_name: str | None = None
+    group_icon: str | None = None
+    group_expense_id: str | None = None
+
+
+class PersonDetailOut(BaseModel):
+    person: "KhataPersonOut"
+    # Newest first.
+    history: list[HistoryItemOut]
