@@ -109,6 +109,15 @@ export const useGroupActivity = (id: string | null, enabled = true) =>
     enabled: enabled && id !== null,
   });
 
+// Khata S1: shared links. Under ['money'], so every save refreshes them too.
+export const useLinks = () => useQuery({ queryKey: ['money', 'links'], queryFn: moneyApi.fetchLinks });
+
+/** What people said on links; checked again whenever the app comes back. */
+export const useLinkResponses = () =>
+  useQuery({ queryKey: ['money', 'link-responses'], queryFn: moneyApi.fetchLinkResponses, refetchOnWindowFocus: true });
+
+export const useUpi = () => useQuery({ queryKey: ['money', 'upi'], queryFn: moneyApi.fetchUpi });
+
 export const useJars = (today: string) =>
   useQuery({ queryKey: ['money', 'jars', today], queryFn: () => moneyApi.fetchJars(today) });
 
@@ -189,6 +198,11 @@ export const useFixCategory = () => useMoneyMutation(moneyApi.fixCategory);
 export const useAskCue = () => useMutation({ mutationFn: moneyApi.askCue, retry: 0 });
 export const useSettlePerson = () => useMoneyMutation(moneyApi.settlePerson);
 export const useSendReminder = () => useMoneyMutation(moneyApi.sendReminder);
+export const useShareLink = () => useMoneyMutation(moneyApi.shareLink);
+export const useReplaceLink = () => useMoneyMutation(moneyApi.replaceLink);
+export const useTurnOffLink = () => useMoneyMutation(moneyApi.turnOffLink);
+export const useResolveLinkResponse = () => useMoneyMutation(moneyApi.resolveLinkResponse);
+export const useSaveUpi = () => useMoneyMutation(moneyApi.saveUpi);
 export const useCreateGroup = () => useMoneyMutation(moneyApi.createGroup);
 export const useUpdateGroup = () => useMoneyMutation(moneyApi.updateGroup);
 export const useArchiveGroup = () => useMoneyMutation(moneyApi.archiveGroup);

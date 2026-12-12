@@ -36,6 +36,9 @@ import type {
   Jars,
   Group,
   GroupActivity,
+  LinkResponse,
+  LinkTarget,
+  ShareLink,
   GroupDetail,
   GroupExpense,
   GroupExpenseInput,
@@ -459,4 +462,40 @@ export async function editSplit({ id, today, ...input }: SplitInput & { id: stri
 export async function setSplitDeleted({ id, deleted }: { id: string; deleted: boolean }): Promise<void> {
   if (deleted) await api.delete(`/money/splits/${id}`);
   else await api.post(`/money/splits/${id}/restore`);
+}
+
+// Khata S1: shared links -----------------------------------------------------------------
+
+export async function fetchLinks(): Promise<ShareLink[]> {
+  return (await api.get<{ links: ShareLink[] }>('/money/khata/links')).data.links;
+}
+
+/** The link that already works for this person or group, or a new one. */
+export async function shareLink(target: LinkTarget): Promise<ShareLink> {
+  const body = target.scope === 'person' ? { scope: 'person', person: target.person } : { scope: 'group', group_id: target.groupId };
+  return (await api.post<ShareLink>('/money/khata/links', body)).data;
+}
+
+export async function replaceLink(id: string): Promise<ShareLink> {
+  return (await api.post<ShareLink>(`/money/khata/links/${id}/replace`)).data;
+}
+
+export async function turnOffLink(id: string): Promise<void> {
+  await api.delete(`/money/khata/links/${id}`);
+}
+
+export async function fetchLinkResponses(): Promise<LinkResponse[]> {
+  return (await api.get<{ responses: LinkResponse[] }>('/money/khata/responses')).data.responses;
+}
+
+export async function resolveLinkResponse({ id, status }: { id: string; status: 'confirmed' | 'rejected' | 'dismissed' }): Promise<void> {
+  await api.post(`/money/khata/responses/${id}`, { status });
+}
+
+export async function fetchUpi(): Promise<string | null> {
+  return (await api.get<{ upi_id: string | null }>('/money/khata/upi')).data.upi_id;
+}
+
+export async function saveUpi(upiId: string | null): Promise<string | null> {
+  return (await api.put<{ upi_id: string | null }>('/money/khata/upi', { upi_id: upiId })).data.upi_id;
 }

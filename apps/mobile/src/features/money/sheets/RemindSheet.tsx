@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
-import { Linking, Text, TextInput, View } from 'react-native';
+import { Linking, Switch, Text, TextInput, View } from 'react-native';
 
-import { COLORS, FONT } from '@/features/money/palette';
+import { toErrorMessage } from '@/lib/api';
+import { COLORS, FONT, useDashboardTheme } from '@/features/money/palette';
 import { ChipRow, PrimaryButton, SecondaryButton } from '../components/ui';
 import { toISODate } from '../dates';
 import { formatRupees } from '../format';
-import { usePerson, useSendReminder, useToday } from '../hooks';
+import { usePerson, useSendReminder, useShareLink, useToday } from '../hooks';
 import { reminderMessage, shareLinks, tonesFor } from '../k3';
+import { withLink } from '../s1';
 import type { KhataPerson, ReminderChannel, ReminderTone } from '../types';
 import { FormError, Sheet } from './Sheet';
 
@@ -18,6 +20,9 @@ import { FormError, Sheet } from './Sheet';
  *
  * The message always carries real amounts, even while amounts are hidden on
  * screen: it is written to be sent.
+ *
+ * S1: it ends with the person's link (on unless turned off), so they can see
+ * the details, pay by UPI and tap "I've paid".
  */
 export function RemindSheet({
   person,
@@ -31,6 +36,9 @@ export function RemindSheet({
   const today = toISODate(useToday());
   const detail = usePerson(person?.name ?? null, today).data;
   const send = useSendReminder();
+  const share = useShareLink();
+  const theme = useDashboardTheme();
+  const [withUrl, setWithUrl] = useState(true);
   const group = person?.parts
     .filter((p) => p.place === 'group' && p.paise > 0)
     .sort((a, b) => b.paise - a.paise)[0];
@@ -63,6 +71,7 @@ export function RemindSheet({
     setTone(t);
     setText(words(t));
     setError(null);
+    setWithUrl(true);
     // Only when the sheet opens, or the remembered tone arrives.
   }, [person?.key, remembered]);
 
@@ -74,7 +83,16 @@ export function RemindSheet({
   const go = async (channel: ReminderChannel) => {
     if (!person || !text.trim()) return;
     setError(null);
-    const links = shareLinks(text.trim());
+    let message = text.trim();
+    if (withUrl) {
+      try {
+        message = withLink(message, (await share.mutateAsync({ scope: 'person', person: person.name })).url);
+      } catch (err) {
+        setError(toErrorMessage(err, "Couldn't add the link. Turn it off to send without it."));
+        return;
+      }
+    }
+    const links = shareLinks(message);
     try {
       if (channel === 'sms') await Linking.openURL(links.sms);
       else await Linking.openURL(links.whatsapp).catch(() => Linking.openURL(links.whatsappWeb));
@@ -96,7 +114,7 @@ export function RemindSheet({
       subtitle="You send it from your phone. CUE notes when you did."
       footer={
         <>
-          <PrimaryButton label="Send on WhatsApp" onPress={() => void go('whatsapp')} disabled={!text.trim() || send.isPending} />
+          <PrimaryButton label="Send on WhatsApp" onPress={() => void go('whatsapp')} disabled={!text.trim() || send.isPending || share.isPending} />
           <SecondaryButton label="Send by SMS" onPress={() => void go('sms')} />
         </>
       }>
@@ -122,6 +140,22 @@ export function RemindSheet({
             lineHeight: 22,
             color: COLORS.text,
           }}
+        />
+      </View>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <View style={{ flex: 1 }}>
+          <Text style={{ fontFamily: FONT.medium, fontSize: 14.5, color: COLORS.text }}>Add a link</Text>
+          <Text style={{ fontFamily: FONT.regular, fontSize: 12.5, lineHeight: 18, color: COLORS.muted }}>
+            {person?.name ?? 'They'} can see the details, pay by UPI and tap "I've paid". Only this balance, nothing else.
+          </Text>
+        </View>
+        <Switch
+          accessibilityLabel="Add a link"
+          value={withUrl}
+          onValueChange={setWithUrl}
+          thumbColor={COLORS.white}
+          trackColor={{ true: theme.accent, false: COLORS.track }}
+          ios_backgroundColor={COLORS.track}
         />
       </View>
       {remembered ? (

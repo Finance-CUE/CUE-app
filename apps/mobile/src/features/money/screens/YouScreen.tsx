@@ -14,9 +14,10 @@ import { Card, ScreenHeader, ScreenScroll, SecondaryButton, useProfileAvatar } f
 import { categoryLabel } from '../categories';
 import { startOfWeek, toISODate } from '../dates';
 import { usePrivacyStore, useRupees } from '../privacy';
-import { useNudgePlan, useNudges, useSaveNudges, useSpends, useToday, useTrend } from '../hooks';
+import { useNudgePlan, useNudges, useSaveNudges, useSpends, useToday, useTrend, useUpi } from '../hooks';
 import { notificationsBlocked } from '../notifications';
 import { DeleteAccountSheet } from '../sheets/DeleteAccountSheet';
+import { UpiSheet } from '../sheets/UpiSheet';
 import { weeklyReflection } from '../reflection';
 import type { Nudges, PlannedNudge } from '../types';
 
@@ -69,6 +70,8 @@ export function YouScreen() {
   const theme = useDashboardTheme();
   const startHidden = usePrivacyStore((s) => s.startHidden);
   const [deleting, setDeleting] = useState(false);
+  const [editingUpi, setEditingUpi] = useState(false);
+  const upi = useUpi();
   const setStartHidden = usePrivacyStore((s) => s.setStartHidden);
   const router = useRouter();
   const user = useAuthStore((s) => s.user);
@@ -191,6 +194,25 @@ export function YouScreen() {
           </View>
         ))}
       </Card>
+
+      <Card>
+        <Text style={{ fontSize: 18, color: COLORS.text, marginBottom: 6, fontFamily: HEADING_FONT }}>Khata</Text>
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel={upi.data ? `Your UPI ID, ${upi.data}. Change` : 'Add your UPI ID'}
+          onPress={() => setEditingUpi(true)}
+          disabled={upi.isLoading}
+          style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 10 }}>
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontFamily: FONT.medium, fontSize: 15, color: COLORS.text }}>Your UPI ID</Text>
+            <Text style={{ fontFamily: FONT.regular, fontSize: 12, color: COLORS.muted }}>
+              {upi.data ?? 'So people can pay you in one tap from links you share'}
+            </Text>
+          </View>
+          <Text style={{ fontFamily: FONT.semibold, fontSize: 14, color: theme.accentText }}>{upi.data ? 'Change' : 'Add'}</Text>
+        </TouchableOpacity>
+      </Card>
+      <UpiSheet visible={editingUpi} current={upi.data ?? null} onClose={() => setEditingUpi(false)} onDone={() => undefined} />
 
       <Card>
         <Text style={{ fontSize: 18, color: COLORS.text, marginBottom: 6, fontFamily: HEADING_FONT }}>Security</Text>

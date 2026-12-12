@@ -4,11 +4,12 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Text, TouchableOpacity, View } from 'react-native';
 
 import { COLORS, FONT, HEADING_FONT, ROLES, useDashboardTheme } from '@/features/money/palette';
+import { LinkResponses } from '../components/LinkResponses';
 import { Card, EmptyCard, Fab, Row, ScreenHeader, ScreenScroll, SectionHeader, useProfileAvatar } from '../components/ui';
 import { toISODate } from '../dates';
 import { myBalanceLine } from '../groups/model';
 import { useSharedFlows } from '../groups/useSharedFlows';
-import { useGroups, useKhataPeople, useNetWorth, useToday } from '../hooks';
+import { useGroups, useKhataPeople, useLinkResponses, useNetWorth, useToday } from '../hooks';
 import { directionWord, personalOpen, personSentence, personSubline, sortPeople } from '../khata';
 import { useRupees } from '../privacy';
 import { LightButton } from '../today/parts';
@@ -57,6 +58,7 @@ export function KhataScreen() {
   const groups = useGroups();
   const accounts = useNetWorth(today).data?.accounts ?? [];
   const flows = useSharedFlows({ accounts, onGroupCreated: (id) => router.push(`/group/${id}` as Href) });
+  const responses = useLinkResponses().data ?? [];
 
   const data = peopleQuery.data;
   const everyone = sortPeople(data?.people ?? [], today);
@@ -183,6 +185,7 @@ export function KhataScreen() {
             {tile('You owe', data.you_owe_paise, count(data.owe_count, 'to'), 'owe')}
           </View>
         ) : null}
+        <LinkResponses responses={responses} today={today} onConfirm={flows.openConfirm} />
         <View style={{ flexDirection: 'row', backgroundColor: COLORS.card, borderRadius: 16, borderWidth: 1, borderColor: COLORS.cardBorder, padding: 4 }}>
           {(['people', 'groups'] as const).map((t) => (
             <TouchableOpacity

@@ -5,12 +5,13 @@ import { Alert, Linking, Share, Switch, Text, TouchableOpacity, View } from 'rea
 
 import { COLORS, FONT, ROLES, TYPE, useDashboardTheme } from '@/features/money/palette';
 import { toErrorMessage } from '@/lib/api';
+import { LinkResponses } from '../components/LinkResponses';
 import { PrimaryButton, SecondaryButton } from '../components/ui';
 import { formatDate, toISODate } from '../dates';
 import { formatRupees as realRupees } from '../format';
 import { expenseMeta, memberLine, myBalanceLine, nameIn, stepLine } from '../groups/model';
 import { useSharedFlows } from '../groups/useSharedFlows';
-import { useArchiveGroup, useGroup, useGroupActivity, useNetWorth, useToday, useUpdateGroup } from '../hooks';
+import { useArchiveGroup, useGroup, useGroupActivity, useLinkResponses, useNetWorth, useToday, useUpdateGroup } from '../hooks';
 import { activityText, activityWhen, groupSummary, shareLinks } from '../k3';
 import { DetailScreen, Headline, SignedIn } from '../month/parts';
 import { useRupees } from '../privacy';
@@ -29,6 +30,7 @@ export function GroupScreen({ id }: { id: string }) {
  * One group (spec P3): your balance, everyone's balance, who pays whom to settle
  * up, expenses and settlements. Add expense, Settle up, Edit group, Archive.
  * K3: an Activity tab beside Expenses, and Share summary to WhatsApp.
+ * S1: Share link, and what people said on it.
  * Opened with ?expense=<id> from a transaction row, it opens that expense's editor.
  */
 function GroupBody({ id }: { id: string }) {
@@ -42,6 +44,7 @@ function GroupBody({ id }: { id: string }) {
   const flows = useSharedFlows({ accounts });
   const archive = useArchiveGroup();
   const update = useUpdateGroup();
+  const responses = (useLinkResponses().data ?? []).filter((r) => r.scope === 'group' && r.group_id === id);
   const theme = useDashboardTheme();
   const [refreshing, setRefreshing] = useState(false);
   const [tab, setTab] = useState<'expenses' | 'activity'>('expenses');
@@ -114,6 +117,7 @@ function GroupBody({ id }: { id: string }) {
         amount={formatRupees(Math.abs(d.group.my_balance_paise))}
         sub={myBalanceLine(d.group.my_balance_paise, formatRupees)}
       />
+      <LinkResponses responses={responses} today={todayISO} onConfirm={flows.openConfirm} />
       <PrimaryButton label="Add expense" onPress={() => flows.openGroupExpense(d.group.id)} />
       <SecondaryButton label="Settle up" onPress={() => flows.openSettlement({ kind: 'group', groupId: d.group.id })} />
 
@@ -254,6 +258,7 @@ function GroupBody({ id }: { id: string }) {
 
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {d.expenses.length ? <GhostChip label="Share summary" onPress={() => void shareSummary(d)} /> : null}
+        <GhostChip label="Share link" onPress={() => flows.openShareLink({ scope: 'group', groupId: d.group.id }, d.group.name)} />
         <GhostChip label="Edit group" onPress={() => flows.openGroupForm(d)} />
         <GhostChip label="Archive" onPress={confirmArchive} />
       </View>

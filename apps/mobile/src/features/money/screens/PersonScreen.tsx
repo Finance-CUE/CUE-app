@@ -5,10 +5,11 @@ import { Alert, Text, TouchableOpacity, View } from 'react-native';
 
 import { COLORS, FONT, HEADING_FONT, ROLES, useDashboardTheme } from '@/features/money/palette';
 import { toErrorMessage } from '@/lib/api';
+import { LinkResponses } from '../components/LinkResponses';
 import { Card, PrimaryButton } from '../components/ui';
 import { formatDate, toISODate } from '../dates';
 import { useSharedFlows } from '../groups/useSharedFlows';
-import { useDeleteKhata, useNetWorth, usePerson, useToday } from '../hooks';
+import { useDeleteKhata, useLinkResponses, useNetWorth, usePerson, useToday } from '../hooks';
 import { localDay, remindedLabel } from '../k3';
 import { dayMonth, dueLine, overdueDays, personalOpen, personSentence, shortDay } from '../khata';
 import { DetailScreen, SignedIn } from '../month/parts';
@@ -30,7 +31,7 @@ export function PersonScreen({ name }: { name: string }) {
  * One person (Khata spec K2, Person screen): how much and why, what to do next
  * (they paid / I paid, lend more, borrow, split a bill), where the balance comes
  * from, and the whole history with the running personal balance. K3: Remind on
- * WhatsApp when they owe you.
+ * WhatsApp when they owe you. S1: Share link, and what they said on it.
  */
 function PersonBody({ name }: { name: string }) {
   // Masked while the eye toggle hides amounts; names and directions stay.
@@ -43,6 +44,7 @@ function PersonBody({ name }: { name: string }) {
   const accounts = useNetWorth(today).data?.accounts ?? [];
   const flows = useSharedFlows({ accounts });
   const remove = useDeleteKhata();
+  const responses = useLinkResponses().data ?? [];
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const inFlight = useRef(false);
@@ -76,6 +78,7 @@ function PersonBody({ name }: { name: string }) {
   const late = overdueDays(person, today) > 0;
   const partLine = (paise: number) => (paise > 0 ? `owes you ${formatRupees(paise)}` : `you owe ${formatRupees(-paise)}`);
   const pay = (them: boolean) => flows.openSettlement({ kind: 'person', person: person.name, fromThem: them });
+  const theirs = responses.filter((r) => r.scope === 'person' && (r.person ?? '').trim().toLowerCase() === person.key);
 
   const del = async (id: string) => {
     if (inFlight.current) return;
@@ -105,6 +108,7 @@ function PersonBody({ name }: { name: string }) {
       </Text>
       {due ? <Text style={{ fontFamily: FONT.medium, fontSize: 14, color: late ? ROLES.attention : COLORS.muted, marginTop: -6 }}>{due}</Text> : null}
 
+      <LinkResponses responses={theirs} today={today} onConfirm={flows.openConfirm} />
       {canPay ? <PrimaryButton label={fromThem ? `${person.name} paid me` : `I paid ${person.name}`} onPress={() => pay(fromThem)} /> : null}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {fromThem ? (
@@ -113,6 +117,7 @@ function PersonBody({ name }: { name: string }) {
             onPress={() => flows.openRemind(person)}
           />
         ) : null}
+        {net !== 0 ? <LightButton label="Share link" onPress={() => flows.openShareLink({ scope: 'person', person: person.name })} /> : null}
         <LightButton label="Lend more" onPress={() => flows.openLend('lent', { person: person.name, known: true })} />
         <LightButton label="Borrow" onPress={() => flows.openLend('borrowed', { person: person.name, known: true })} />
         <LightButton label={`Split with ${person.name}`} onPress={() => flows.openSplit({ person: person.name })} />

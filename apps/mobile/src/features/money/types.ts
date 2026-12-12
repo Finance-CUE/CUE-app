@@ -656,3 +656,31 @@ export type GroupActivity = {
   from_member: string | null;
   to_member: string | null;
 };
+
+// Khata S1: shared links ------------------------------------------------------------------
+
+export type LinkTarget = { scope: 'person'; person: string } | { scope: 'group'; groupId: string };
+
+export type ShareLink = {
+  id: string;
+  scope: 'person' | 'group';
+  person: string | null;
+  group_id: string | null;
+  url: string;
+  created_at: string;
+};
+
+/** Something someone did on a link: "I've paid" (waits for Confirm) or a note. */
+export type LinkResponse = {
+  id: string;
+  kind: 'paid' | 'wrong';
+  scope: 'person' | 'group';
+  person: string | null;
+  group_id: string | null;
+  group_name: string | null;
+  from_member: string | null;
+  to_member: string | null;
+  amount_paise: number | null;
+  note: string | null;
+  created_at: string;
+};
