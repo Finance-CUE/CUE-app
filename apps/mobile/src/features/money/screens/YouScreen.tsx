@@ -1,11 +1,14 @@
 import { useQuery } from '@tanstack/react-query';
+import * as Application from 'expo-application';
 import { type Href, useRouter } from 'expo-router';
+import * as Updates from 'expo-updates';
 import { useEffect, useState } from 'react';
 import { Alert, AppState, Linking, Switch, Text, TouchableOpacity, View } from 'react-native';
 
 import { fetchResult } from '@/features/assessment/api';
 import { COLORS, HEADING_FONT, FONT, useDashboardTheme } from '@/features/money/palette';
 import { useAuthStore } from '@/features/auth/store';
+import { versionLine } from '@/features/updates/version';
 import { Sparkline } from '../components/Sparkline';
 import { Card, ScreenHeader, ScreenScroll, SecondaryButton, useProfileAvatar } from '../components/ui';
 import { categoryLabel } from '../categories';
@@ -232,6 +235,9 @@ export function YouScreen() {
           router.replace('/');
         }}
       />
+      <Text style={{ alignSelf: 'center', fontFamily: FONT.regular, fontSize: 12, color: COLORS.muted, paddingBottom: 8 }}>
+        {versionLine(Application.nativeApplicationVersion, Updates.isEmbeddedLaunch ? null : (Updates.createdAt ?? null))}
+      </Text>
     </ScreenScroll>
   );
 }

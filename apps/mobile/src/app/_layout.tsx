@@ -23,6 +23,7 @@ import { useAssessmentStore } from '@/features/assessment/store';
 import { usePrivacyStore } from '@/features/money/privacy';
 import { PrivacyShield } from '@/features/money/components/PrivacyShield';
 import { FONT_ASSETS } from '@/features/theme/fonts';
+import { UpdateGate } from '@/features/updates/UpdateGate';
 
 const CUE_BACKGROUND = '#FAF7F2';
 
@@ -65,6 +66,7 @@ export default function RootLayout() {
 
           <AnimatedSplashOverlay />
           <PrivacyShield />
+          <UpdateGate />
 
           <Stack
             screenOptions={{
