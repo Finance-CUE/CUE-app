@@ -11,6 +11,7 @@ from jwt import PyJWKClient
 from slowapi.errors import RateLimitExceeded
 
 from app.api.router import api_router
+from app.features.money.link_pages import router as link_pages_router
 from app.core.config import get_settings
 from app.features.assessment.repository import AssessmentRepository, AssessmentStoreError
 from app.features.auth.router import limiter
@@ -144,3 +145,5 @@ async def health() -> dict[str, str]:
 
 
 app.include_router(api_router)
+# Khata S1: shared link pages at /k/<token>, outside /api/v1 so links stay short.
+app.include_router(link_pages_router)

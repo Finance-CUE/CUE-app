@@ -42,6 +42,9 @@ class FakeLedger:
         self.activity: list[dict] = []
         self.note_log: dict[tuple[str, str], dict] = {}
         self.merchants: dict[tuple[str, str, str], str] = {}
+        self.owners: dict[str, dict] = {}
+        self.links: list[dict] = []
+        self.responses: list[dict] = []
 
     # Accounts ----------------------------------------------------------------
 
@@ -330,6 +333,61 @@ class FakeLedger:
     async def list_reminders(self, user_id):
         rows = [a for a in self.activity if a["user_id"] == user_id and a["action"] == "reminded"]
         return sorted(rows, key=lambda a: a["created_at"], reverse=True)
+
+    # Shared links (sql/019) -----------------------------------------------------------
+
+    async def get_owner(self, user_id):
+        return {"full_name": None, "upi_id": None, **self.owners.get(user_id, {})}
+
+    async def set_upi(self, user_id, upi_id):
+        self.owners.setdefault(user_id, {})["upi_id"] = upi_id
+
+    async def list_links(self, user_id):
+        rows = [r for r in self.links if r["user_id"] == user_id and r["revoked_at"] is None]
+        return sorted(rows, key=lambda r: r["created_at"], reverse=True)
+
+    async def get_link_by_token(self, token):
+        return next((r for r in self.links if r["token"] == token and r["revoked_at"] is None), None)
+
+    async def add_link(self, user_id, row):
+        if any(r["token"] == row["token"] for r in self.links):
+            raise MoneyConflictError("Conflict.")
+        link = {"id": key(), "user_id": user_id, "created_at": now(), "revoked_at": None,
+                "person": None, "group_id": None, **row}  # fmt: skip
+        self.links.append(link)
+        return dict(link)
+
+    async def revoke_link(self, user_id, link_id):
+        for r in self.links:
+            if r["id"] == link_id and r["user_id"] == user_id and r["revoked_at"] is None:
+                r["revoked_at"] = now()
+                return True
+        return False
+
+    async def add_response(self, user_id, row):
+        self.responses.append({"id": key(), "user_id": user_id, "created_at": now(), "status": "pending",
+                               "resolved_at": None, "person": None, "from_member": None, "to_member": None,
+                               "amount_paise": None, "note": None, **row})  # fmt: skip
+
+    async def list_link_responses(self, user_id, link_id):
+        rows = [r for r in self.responses if r["user_id"] == user_id and r["link_id"] == link_id]
+        return sorted(rows, key=lambda r: r["created_at"], reverse=True)
+
+    async def list_pending_responses(self, user_id):
+        links = {r["id"]: r for r in self.links}
+        rows = [
+            {**r, "share_links": {k: links[r["link_id"]][k] for k in ("scope", "person", "group_id")}}
+            for r in self.responses
+            if r["user_id"] == user_id and r["status"] == "pending"
+        ]
+        return sorted(rows, key=lambda r: r["created_at"], reverse=True)
+
+    async def resolve_response(self, user_id, response_id, status):
+        for r in self.responses:
+            if r["id"] == response_id and r["user_id"] == user_id and r["status"] == "pending":
+                r.update(status=status, resolved_at=now())
+                return True
+        return False
 
     def _ledger_rows(self, user_id, rows, group_id, link, link_id, on):
         for r in rows:

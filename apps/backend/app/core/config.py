@@ -33,6 +33,8 @@ class Settings(BaseSettings):
     # build at APP_APK_URL (an EAS build page). Both unset: nobody is asked.
     app_min_version: str | None = Field(default=None, pattern=r"^\d+\.\d+\.\d+$")
     app_apk_url: str | None = Field(default=None, pattern=r"^https://")
+    # Khata S1: shared links are https://<this>/k/<token>, served by this backend.
+    public_base_url: str = Field(default="https://api.cuemoney.in", pattern=r"^https?://[^/]+$")
 
     @field_validator("supabase_url")
     @classmethod

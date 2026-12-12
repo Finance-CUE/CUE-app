@@ -642,6 +642,75 @@ class LedgerRepository(MoneyRepository):
             },
         )
 
+    # Shared links (sql/019) -----------------------------------------------------------
+
+    async def get_owner(self, user_id: str) -> dict:
+        """The name and UPI ID a link page shows for the user who shared it."""
+        rows = await self._request(
+            "GET", "users", params={"id": f"eq.{_uid(user_id)}", "select": "full_name,upi_id"}
+        )
+        return rows[0] if rows else {"full_name": None, "upi_id": None}
+
+    async def set_upi(self, user_id: str, upi_id: str | None) -> None:
+        await self._request("PATCH", "users", params={"id": f"eq.{_uid(user_id)}"}, json={"upi_id": upi_id})
+
+    async def list_links(self, user_id: str) -> list[dict]:
+        """Links that still work, newest first."""
+        return await self._list("share_links", user_id, "created_at.desc", revoked_at="is.null")
+
+    async def get_link_by_token(self, token: str) -> dict | None:
+        # The token is the only key: the caller checked it is url-safe text.
+        rows = await self._request(
+            "GET", "share_links", params={"token": f"eq.{token}", "revoked_at": "is.null", "select": "*"}
+        )
+        return rows[0] if rows else None
+
+    async def add_link(self, user_id: str, row: dict) -> dict:
+        rows = await self._request(
+            "POST", "share_links", json={**row, "user_id": _uid(user_id)}, prefer=_REP
+        )
+        if not rows:
+            raise MoneyStoreError("Money service returned no row.")
+        return rows[0]
+
+    async def revoke_link(self, user_id: str, link_id: str) -> bool:
+        rows = await self._request(
+            "PATCH",
+            "share_links",
+            params={"id": f"eq.{_uid(link_id)}", "user_id": f"eq.{_uid(user_id)}", "revoked_at": "is.null"},
+            json={"revoked_at": datetime.now(UTC).isoformat()},
+            prefer=_REP,
+        )
+        return bool(rows)
+
+    async def add_response(self, user_id: str, row: dict) -> None:
+        await self._request("POST", "link_responses", json={**row, "user_id": _uid(user_id)})
+
+    async def list_link_responses(self, user_id: str, link_id: str) -> list[dict]:
+        return await self._list("link_responses", user_id, "created_at.desc", link_id=f"eq.{_uid(link_id)}")
+
+    async def list_pending_responses(self, user_id: str) -> list[dict]:
+        """Waiting for the user, newest first, with the link they came from."""
+        return await self._get_all(
+            "link_responses",
+            {
+                "user_id": f"eq.{_uid(user_id)}",
+                "status": "eq.pending",
+                "select": "*,share_links(scope,person,group_id)",
+                "order": "created_at.desc,id.asc",
+            },
+        )
+
+    async def resolve_response(self, user_id: str, response_id: str, status: str) -> bool:
+        rows = await self._request(
+            "PATCH",
+            "link_responses",
+            params={"id": f"eq.{_uid(response_id)}", "user_id": f"eq.{_uid(user_id)}", "status": "eq.pending"},
+            json={"status": status, "resolved_at": datetime.now(UTC).isoformat()},
+            prefer=_REP,
+        )
+        return bool(rows)
+
     # One-person splits (sql/017) ----------------------------------------------------
 
     async def list_splits(self, user_id: str, include_deleted: bool = False) -> list[dict]:
