@@ -29,6 +29,11 @@ class Settings(BaseSettings):
     # from .env and a comma-separated value raises before any validator runs.
     cors_origins: Annotated[list[str], NoDecode] = Field(default_factory=list)
 
+    # App updates: installs older than APP_MIN_VERSION are asked to install the
+    # build at APP_APK_URL (an EAS build page). Both unset: nobody is asked.
+    app_min_version: str | None = Field(default=None, pattern=r"^\d+\.\d+\.\d+$")
+    app_apk_url: str | None = Field(default=None, pattern=r"^https://")
+
     @field_validator("supabase_url")
     @classmethod
     def _strip_trailing_slash(cls, value: str) -> str:

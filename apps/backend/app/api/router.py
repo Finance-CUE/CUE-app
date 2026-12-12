@@ -1,5 +1,6 @@
 from fastapi import APIRouter
 
+from app.features.app_version.router import router as app_version_router
 from app.features.assessment.router import router as assessment_router
 from app.features.auth.router import router as auth_router
 from app.features.money.flows_router import router as flows_router
@@ -13,6 +14,7 @@ from app.features.money.schedule_router import router as schedule_router
 from app.features.money.splits_router import router as splits_router
 
 api_router = APIRouter(prefix="/api/v1")
+api_router.include_router(app_version_router)
 api_router.include_router(auth_router)
 api_router.include_router(assessment_router)
 api_router.include_router(people_router)  # before money_router: /khata/people is a fixed path
