@@ -1,8 +1,8 @@
-CUE Khata K2 test pass (1.3.1)
+CUE Khata K2 test pass (in 1.3.3)
 
 This build adds splitting a bill with one person, without making a group. Only your share counts as your spending; the rest is what they owe you, or what you owe them. Each person now has their own screen with their whole history. Group expenses can be split by shares, and a group can show who owes whom instead of the fewest payments.
 
-Install (Android only): open the APK link on your phone, tap Download, open the file, and allow "Install from this source" if Android asks. Install it over your current CUE: your account and data stay. Settings › Apps › CUE should say version 1.3.1.
+Install (Android only): open the APK link on your phone, tap Download, open the file, and allow "Install from this source" if Android asks. Install it over your current CUE: your account and data stay. Settings › Apps › CUE should say version 1.3.3. This build carries K2 and K3 together: run this guide and the K3 guide.
 
 Report each problem as: step number, what you did, what you saw, a screenshot or screen recording if possible.
 Amounts can be made up. CUE only records what you type; no real money moves.
