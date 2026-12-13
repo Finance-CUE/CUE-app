@@ -185,7 +185,7 @@ export function KhataScreen() {
             {tile('You owe', data.you_owe_paise, count(data.owe_count, 'to'), 'owe')}
           </View>
         ) : null}
-        <LinkResponses responses={responses} today={today} onConfirm={flows.openConfirm} />
+        <LinkResponses responses={responses} today={today} onConfirm={flows.openConfirm} onDone={flows.notify} />
         <View style={{ flexDirection: 'row', backgroundColor: COLORS.card, borderRadius: 16, borderWidth: 1, borderColor: COLORS.cardBorder, padding: 4 }}>
           {(['people', 'groups'] as const).map((t) => (
             <TouchableOpacity

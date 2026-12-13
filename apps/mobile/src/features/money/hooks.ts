@@ -202,6 +202,8 @@ export const useShareLink = () => useMoneyMutation(moneyApi.shareLink);
 export const useReplaceLink = () => useMoneyMutation(moneyApi.replaceLink);
 export const useTurnOffLink = () => useMoneyMutation(moneyApi.turnOffLink);
 export const useResolveLinkResponse = () => useMoneyMutation(moneyApi.resolveLinkResponse);
+export const usePickResponseAccount = () => useMoneyMutation(moneyApi.pickResponseAccount);
+export const useUnlinkGroupMember = () => useMoneyMutation(moneyApi.unlinkGroupMember);
 export const useSaveUpi = () => useMoneyMutation(moneyApi.saveUpi);
 export const useCreateGroup = () => useMoneyMutation(moneyApi.createGroup);
 export const useUpdateGroup = () => useMoneyMutation(moneyApi.updateGroup);

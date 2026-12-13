@@ -460,7 +460,15 @@ export type Group = {
 
 export type Groups = { owed_to_you_paise: number; you_owe_paise: number; groups: Group[] };
 
-export type GroupMember = { id: string; name: string; is_me: boolean; removed: boolean; balance_paise: number };
+export type GroupMember = {
+  id: string;
+  name: string;
+  is_me: boolean;
+  removed: boolean;
+  balance_paise: number;
+  /** Khata S2: someone uses this name on the web. */
+  linked?: boolean;
+};
 
 export type GroupSplit = 'equal' | 'exact' | 'shares';
 
@@ -655,6 +663,8 @@ export type GroupActivity = {
   before_amount_paise: number | null;
   from_member: string | null;
   to_member: string | null;
+  /** Khata S2: the member who did it on the web; null when the creator did. */
+  by_member?: string | null;
 };
 
 // Khata S1: shared links ------------------------------------------------------------------
@@ -670,10 +680,14 @@ export type ShareLink = {
   created_at: string;
 };
 
-/** Something someone did on a link: "I've paid" (waits for Confirm) or a note. */
+/**
+ * Something someone did on a link: "I've paid" (waits for Confirm) or a note.
+ * Khata S2: someone asking to join a group on the web, or an expense or payment
+ * they added there that your money moved through (pick the account).
+ */
 export type LinkResponse = {
   id: string;
-  kind: 'paid' | 'wrong';
+  kind: 'paid' | 'wrong' | 'join' | 'account';
   scope: 'person' | 'group';
   person: string | null;
   group_id: string | null;
@@ -682,5 +696,7 @@ export type LinkResponse = {
   to_member: string | null;
   amount_paise: number | null;
   note: string | null;
+  expense_id?: string | null;
+  settlement_id?: string | null;
   created_at: string;
 };

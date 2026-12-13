@@ -492,6 +492,16 @@ export async function resolveLinkResponse({ id, status }: { id: string; status: 
   await api.post(`/money/khata/responses/${id}`, { status });
 }
 
+/** Khata S2: the account your money moved through, for something added on the web. */
+export async function pickResponseAccount({ id, accountId }: { id: string; accountId: string }): Promise<void> {
+  await api.post(`/money/khata/responses/${id}/account`, { account_id: accountId });
+}
+
+/** Khata S2: stop someone using this name on the web. */
+export async function unlinkGroupMember({ groupId, memberId }: { groupId: string; memberId: string }): Promise<void> {
+  await api.delete(`/money/groups/${groupId}/members/${memberId}/link`);
+}
+
 export async function fetchUpi(): Promise<string | null> {
   return (await api.get<{ upi_id: string | null }>('/money/khata/upi')).data.upi_id;
 }

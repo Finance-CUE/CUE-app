@@ -123,26 +123,28 @@ export function activityWhen(d: Date): string {
 const VERB = { added: 'added', edited: 'edited', deleted: 'deleted', restored: 'brought back' } as const;
 
 /**
- * "You edited Dinner: ₹2,800 → ₹3,000", "You added a payment: Megha paid you ₹500".
- * Only the user changes their own groups, so it is always "You".
+ * "You edited Dinner: ₹2,800 → ₹3,000", "Megha added a payment: Megha paid you ₹500".
+ * Whoever did it: `by_member` when someone in the group changed it on the web
+ * (Khata S2), else the group's creator, named `creator` ("You" in their own app).
  */
-export function activityText(a: GroupActivity, members: Member[], fmt: Fmt): string {
+export function activityText(a: GroupActivity, members: Member[], fmt: Fmt, creator = 'You'): string {
   const verb = VERB[a.action];
+  const name = (id: string | null | undefined, subject: boolean) => {
+    const m = members.find((x) => x.id === id);
+    return m?.is_me ? (subject ? 'You' : 'you') : (m?.name ?? 'Someone');
+  };
+  const who = a.by_member ? name(a.by_member, true) : creator;
   if (a.subject === 'settlement') {
-    const name = (id: string | null, subject: boolean) => {
-      const m = members.find((x) => x.id === id);
-      return m?.is_me ? (subject ? 'You' : 'you') : (m?.name ?? 'Someone');
-    };
     const what = a.from_member ? `${name(a.from_member, true)} paid ${name(a.to_member, false)} ${fmt(a.amount_paise ?? 0)}` : fmt(a.amount_paise ?? 0);
-    return `You ${verb} a payment: ${what}`;
+    return `${who} ${verb} a payment: ${what}`;
   }
   const title = a.description ?? 'an expense';
   if (a.action === 'edited') {
     const moved = a.before_amount_paise != null && a.amount_paise != null && a.before_amount_paise !== a.amount_paise;
     const renamed = a.before_description && a.before_description !== a.description ? ` (was ${a.before_description})` : '';
-    return `You edited ${title}${moved ? `: ${fmt(a.before_amount_paise!)} → ${fmt(a.amount_paise!)}` : ''}${renamed}`;
+    return `${who} edited ${title}${moved ? `: ${fmt(a.before_amount_paise!)} → ${fmt(a.amount_paise!)}` : ''}${renamed}`;
   }
-  return `You ${verb} ${title}${a.amount_paise != null ? `: ${fmt(a.amount_paise)}` : ''}`;
+  return `${who} ${verb} ${title}${a.amount_paise != null ? `: ${fmt(a.amount_paise)}` : ''}`;
 }
 
 // Same-name prompt ------------------------------------------------------------------

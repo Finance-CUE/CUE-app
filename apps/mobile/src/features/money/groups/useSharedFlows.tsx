@@ -137,6 +137,8 @@ export function useSharedFlows({ accounts, onGroupCreated }: { accounts: Account
     openSplit: (target: NonNullable<SplitTarget>) => setOpen({ name: 'split', target }),
     /** Khata K3: remind someone who owes you, on WhatsApp or SMS. */
     openRemind: (person: KhataPerson) => setOpen({ name: 'remind', person }),
+    /** A short message at the bottom of the screen. */
+    notify: done,
     /** Khata S1: a link to this person's balance or this group. */
     openShareLink: (target: LinkTarget, groupName: string | null = null) => setOpen({ name: 'share', target, groupName }),
     /** Khata S1: Confirm on "I've paid" opens the payment sheet, filled in. */

@@ -108,7 +108,7 @@ function PersonBody({ name }: { name: string }) {
       </Text>
       {due ? <Text style={{ fontFamily: FONT.medium, fontSize: 14, color: late ? ROLES.attention : COLORS.muted, marginTop: -6 }}>{due}</Text> : null}
 
-      <LinkResponses responses={theirs} today={today} onConfirm={flows.openConfirm} />
+      <LinkResponses responses={theirs} today={today} onConfirm={flows.openConfirm} onDone={flows.notify} />
       {canPay ? <PrimaryButton label={fromThem ? `${person.name} paid me` : `I paid ${person.name}`} onPress={() => pay(fromThem)} /> : null}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {fromThem ? (

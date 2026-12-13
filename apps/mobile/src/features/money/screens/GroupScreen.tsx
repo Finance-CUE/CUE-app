@@ -11,7 +11,7 @@ import { formatDate, toISODate } from '../dates';
 import { formatRupees as realRupees } from '../format';
 import { expenseMeta, memberLine, myBalanceLine, nameIn, stepLine } from '../groups/model';
 import { useSharedFlows } from '../groups/useSharedFlows';
-import { useArchiveGroup, useGroup, useGroupActivity, useLinkResponses, useNetWorth, useToday, useUpdateGroup } from '../hooks';
+import { useArchiveGroup, useGroup, useGroupActivity, useLinkResponses, useNetWorth, useToday, useUnlinkGroupMember, useUpdateGroup } from '../hooks';
 import { activityText, activityWhen, groupSummary, shareLinks } from '../k3';
 import { DetailScreen, Headline, SignedIn } from '../month/parts';
 import { useRupees } from '../privacy';
@@ -31,6 +31,7 @@ export function GroupScreen({ id }: { id: string }) {
  * up, expenses and settlements. Add expense, Settle up, Edit group, Archive.
  * K3: an Activity tab beside Expenses, and Share summary to WhatsApp.
  * S1: Share link, and what people said on it.
+ * S2: members who use the group on the web say so; tap to stop that.
  * Opened with ?expense=<id> from a transaction row, it opens that expense's editor.
  */
 function GroupBody({ id }: { id: string }) {
@@ -44,6 +45,7 @@ function GroupBody({ id }: { id: string }) {
   const flows = useSharedFlows({ accounts });
   const archive = useArchiveGroup();
   const update = useUpdateGroup();
+  const unlink = useUnlinkGroupMember();
   const responses = (useLinkResponses().data ?? []).filter((r) => r.scope === 'group' && r.group_id === id);
   const theme = useDashboardTheme();
   const [refreshing, setRefreshing] = useState(false);
@@ -110,6 +112,20 @@ function GroupBody({ id }: { id: string }) {
       },
     ]);
 
+  const confirmUnlink = (m: GroupDetail['members'][number]) =>
+    Alert.alert(`${m.name} uses ${d.group.name} on the web`, `They can see it and add expenses at khata.cuemoney.in. Stop that? They can ask again from your link.`, [
+      { text: 'Keep', style: 'cancel' },
+      {
+        text: 'Stop',
+        style: 'destructive',
+        onPress: () =>
+          void unlink
+            .mutateAsync({ groupId: d.group.id, memberId: m.id })
+            .then(() => flows.notify(`${m.name} can't use it on the web now`))
+            .catch((err) => Alert.alert("Couldn't change it", toErrorMessage(err, 'Please try again.'))),
+      },
+    ]);
+
   return (
     <DetailScreen title={`${d.group.icon} ${d.group.name}`} refreshing={refreshing} onRefresh={refresh} overlay={flows.elements}>
       <Headline
@@ -117,7 +133,7 @@ function GroupBody({ id }: { id: string }) {
         amount={formatRupees(Math.abs(d.group.my_balance_paise))}
         sub={myBalanceLine(d.group.my_balance_paise, formatRupees)}
       />
-      <LinkResponses responses={responses} today={todayISO} onConfirm={flows.openConfirm} />
+      <LinkResponses responses={responses} today={todayISO} onConfirm={flows.openConfirm} onDone={flows.notify} />
       <PrimaryButton label="Add expense" onPress={() => flows.openGroupExpense(d.group.id)} />
       <SecondaryButton label="Settle up" onPress={() => flows.openSettlement({ kind: 'group', groupId: d.group.id })} />
 
@@ -126,7 +142,16 @@ function GroupBody({ id }: { id: string }) {
           .filter((m) => !m.removed || m.balance_paise !== 0)
           .map((m) => (
             <View key={m.id} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', minHeight: 36 }}>
-              <Text style={{ fontFamily: m.is_me ? FONT.semibold : FONT.medium, fontSize: 14, color: COLORS.text }}>{m.is_me ? 'You' : m.name}</Text>
+              {m.linked ? (
+                <TouchableOpacity accessibilityRole="button" accessibilityHint="Stop them using this group on the web" onPress={() => confirmUnlink(m)}>
+                  <Text style={{ fontFamily: FONT.medium, fontSize: 14, color: COLORS.text }}>
+                    {m.name}
+                    <Text style={{ fontFamily: FONT.regular, fontSize: 12, color: theme.accentText }}>  · on the web</Text>
+                  </Text>
+                </TouchableOpacity>
+              ) : (
+                <Text style={{ fontFamily: m.is_me ? FONT.semibold : FONT.medium, fontSize: 14, color: COLORS.text }}>{m.is_me ? 'You' : m.name}</Text>
+              )}
               <Text style={{ fontFamily: FONT.regular, fontSize: 12.5, color: COLORS.muted }}>{memberLine(m, formatRupees)}</Text>
             </View>
           ))}

@@ -49,6 +49,12 @@ export function linkScopeLine(target: LinkTarget, groupName: string | null): str
 export function responseTitle(r: LinkResponse, fmt: Fmt): string {
   const who = r.person ?? (r.scope === 'group' ? `Someone in ${r.group_name ?? 'the group'}` : 'Someone');
   if (r.kind === 'paid') return `${who} says “I've paid ${fmt(r.amount_paise ?? 0)}”`;
+  if (r.kind === 'join') return `${r.note ?? 'Someone'} wants to join ${r.group_name ?? 'the group'} as ${r.person ?? 'a member'}`;
+  if (r.kind === 'account') {
+    return r.expense_id
+      ? `${who} added ${r.note ?? 'an expense'}, ${fmt(r.amount_paise ?? 0)}, that you paid`
+      : `${who} says you paid them ${fmt(r.amount_paise ?? 0)}`;
+  }
   return `${who}: “${r.note ?? ''}”`;
 }
 
