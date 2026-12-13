@@ -45,6 +45,7 @@ class FakeLedger:
         self.owners: dict[str, dict] = {}
         self.links: list[dict] = []
         self.responses: list[dict] = []
+        self.profiles: dict[str, dict] = {}
 
     # Accounts ----------------------------------------------------------------
 
@@ -305,7 +306,8 @@ class FakeLedger:
                    for m in self.members):  # fmt: skip
                 raise MoneyConflictError("name")
             self.members.append({"id": key(), "user_id": user_id, "group_id": group_id, "name": name,
-                                 "is_me": me, "removed_at": None, "created_at": now()})  # fmt: skip
+                                 "is_me": me, "removed_at": None, "created_at": now(),
+                                 "linked_user_id": None})  # fmt: skip
 
     async def remove_group_member(self, user_id, member_id):
         for m in self.members:
@@ -367,7 +369,8 @@ class FakeLedger:
     async def add_response(self, user_id, row):
         self.responses.append({"id": key(), "user_id": user_id, "created_at": now(), "status": "pending",
                                "resolved_at": None, "person": None, "from_member": None, "to_member": None,
-                               "amount_paise": None, "note": None, **row})  # fmt: skip
+                               "amount_paise": None, "note": None, "link_id": None, "group_id": None,
+                               "requester_id": None, "expense_id": None, "settlement_id": None, **row})  # fmt: skip
 
     async def list_link_responses(self, user_id, link_id):
         rows = [r for r in self.responses if r["user_id"] == user_id and r["link_id"] == link_id]
@@ -376,7 +379,8 @@ class FakeLedger:
     async def list_pending_responses(self, user_id):
         links = {r["id"]: r for r in self.links}
         rows = [
-            {**r, "share_links": {k: links[r["link_id"]][k] for k in ("scope", "person", "group_id")}}
+            {**r, "share_links": {k: links[r["link_id"]][k] for k in ("scope", "person", "group_id")}
+                   if r["link_id"] else None}
             for r in self.responses
             if r["user_id"] == user_id and r["status"] == "pending"
         ]
@@ -388,6 +392,54 @@ class FakeLedger:
                 r.update(status=status, resolved_at=now())
                 return True
         return False
+
+    # Khata on the web (sql/020) ------------------------------------------------------
+
+    async def list_memberships(self, user_id):
+        return [m for m in self.members if m.get("linked_user_id") == user_id and m["removed_at"] is None]
+
+    async def set_member_link(self, owner_id, member_id, user_id):
+        for m in self.members:
+            if m["id"] == member_id and m["user_id"] == owner_id and m["removed_at"] is None and not m["is_me"]:
+                if user_id is not None and m.get("linked_user_id") is not None:
+                    return False
+                if user_id is not None and any(
+                    x["group_id"] == m["group_id"] and x.get("linked_user_id") == user_id for x in self.members
+                ):
+                    raise MoneyConflictError("Conflict.")
+                m["linked_user_id"] = user_id
+                return True
+        return False
+
+    async def set_recorded_by(self, owner_id, kind, entry_id, member_id):
+        table = self.gexpenses if kind == "expense" else self.gsettlements
+        for r in table:
+            if r["id"] == entry_id and r["user_id"] == owner_id:
+                r["recorded_by"] = member_id
+
+    async def get_profile(self, user_id):
+        return {"full_name": None, "email": None, **self.profiles.get(user_id, {})}
+
+    async def list_join_requests(self, user_id):
+        return [r for r in self.responses if r["kind"] == "join" and r["status"] == "pending"
+                and r["requester_id"] == user_id]  # fmt: skip
+
+    async def dismiss_account_requests(self, owner_id, kind, entry_id):
+        col = "expense_id" if kind == "expense" else "settlement_id"
+        for r in self.responses:
+            if (r["user_id"] == owner_id and r["kind"] == "account" and r["status"] == "pending"
+                    and r.get(col) == entry_id):  # fmt: skip
+                r.update(status="dismissed", resolved_at=now())
+
+    async def set_settlement_account(self, owner_id, settlement_id, account_id, txns):
+        row = next((s for s in self.gsettlements if s["id"] == settlement_id and s["user_id"] == owner_id
+                    and s["deleted_at"] is None), None)  # fmt: skip
+        if row is None:
+            return False
+        row["account_id"] = account_id
+        self.txns = [t for t in self.txns if t.get("group_settlement_id") != settlement_id]
+        self._ledger_rows(owner_id, txns, row["group_id"], "group_settlement_id", row["id"], row["occurred_on"])
+        return True
 
     def _ledger_rows(self, user_id, rows, group_id, link, link_id, on):
         for r in rows:

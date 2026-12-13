@@ -711,6 +711,74 @@ class LedgerRepository(MoneyRepository):
         )
         return bool(rows)
 
+    # Khata on the web (sql/020) -------------------------------------------------------
+
+    async def list_memberships(self, user_id: str) -> list[dict]:
+        """Group names this login has claimed, in anyone's groups (rows carry the creator's user_id)."""
+        return await self._get_all(
+            "group_members",
+            {
+                "linked_user_id": f"eq.{_uid(user_id)}",
+                "removed_at": "is.null",
+                "select": "*",
+                "order": "created_at.asc,id.asc",
+            },
+        )
+
+    async def set_member_link(self, owner_id: str, member_id: str, user_id: str | None) -> bool:
+        params = {"id": f"eq.{_uid(member_id)}", "user_id": f"eq.{_uid(owner_id)}"}
+        if user_id is not None:
+            params["linked_user_id"] = "is.null"  # never take a name someone else holds
+        rows = await self._request(
+            "PATCH", "group_members", params=params,
+            json={"linked_user_id": _uid(user_id) if user_id else None}, prefer=_REP,
+        )  # fmt: skip
+        return bool(rows)
+
+    async def set_recorded_by(self, owner_id: str, kind: str, entry_id: str, member_id: str) -> None:
+        table = "group_expenses" if kind == "expense" else "group_settlements"
+        await self._request(
+            "PATCH", table, params={"id": f"eq.{_uid(entry_id)}", "user_id": f"eq.{_uid(owner_id)}"},
+            json={"recorded_by": _uid(member_id)},
+        )  # fmt: skip
+
+    async def get_profile(self, user_id: str) -> dict:
+        """How a web member is shown to the creator: their name, else their email."""
+        rows = await self._request(
+            "GET", "users", params={"id": f"eq.{_uid(user_id)}", "select": "full_name,email"}
+        )
+        return rows[0] if rows else {}
+
+    async def list_join_requests(self, user_id: str) -> list[dict]:
+        """This login's join requests that still wait for the creator."""
+        return await self._get_all(
+            "link_responses",
+            {
+                "requester_id": f"eq.{_uid(user_id)}",
+                "kind": "eq.join",
+                "status": "eq.pending",
+                "select": "*",
+                "order": "created_at.desc,id.asc",
+            },
+        )
+
+    async def dismiss_account_requests(self, owner_id: str, kind: str, entry_id: str) -> None:
+        column = "expense_id" if kind == "expense" else "settlement_id"
+        await self._request(
+            "PATCH",
+            "link_responses",
+            params={"user_id": f"eq.{_uid(owner_id)}", column: f"eq.{_uid(entry_id)}", "status": "eq.pending"},
+            json={"status": "dismissed", "resolved_at": datetime.now(UTC).isoformat()},
+        )
+
+    async def set_settlement_account(self, owner_id: str, settlement_id: str, account_id: str, txns: list[dict]) -> bool:
+        result = await self._request(
+            "POST",
+            "rpc/set_settlement_account",
+            json={"p_user": _uid(owner_id), "p_id": _uid(settlement_id), "p_account": _uid(account_id), "p_txns": txns},
+        )
+        return result is True
+
     # One-person splits (sql/017) ----------------------------------------------------
 
     async def list_splits(self, user_id: str, include_deleted: bool = False) -> list[dict]:

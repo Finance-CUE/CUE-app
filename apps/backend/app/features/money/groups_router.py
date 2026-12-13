@@ -205,7 +205,7 @@ async def group_detail(request: Request, group_id: EntityId, user_id: UserId, re
     members = [
         GroupMemberOut(
             id=m["id"], name=m["name"], is_me=m["is_me"], removed=m.get("removed_at") is not None,
-            balance_paise=bal.get(m["id"], 0),
+            balance_paise=bal.get(m["id"], 0), linked=m.get("linked_user_id") is not None,
         )
         for m in book.members_of(row["id"])
     ]  # fmt: skip
@@ -287,6 +287,18 @@ async def _expense_payload(
     repo: LedgerRepository, user_id: str, book: _Book, group_id: str, data: GroupExpenseIn, today: date
 ) -> tuple[dict, list[dict], list[dict]]:
     """(expense row, shares, the user's ledger rows), all checked."""
+    shares = split_shares(book, group_id, data, today)
+    me = book.me(group_id)
+    account = None
+    if str(data.paid_by) == me:
+        account = await _check_account(repo, user_id, data.account_id)
+    expense = G.Expense(id="", paid_by=str(data.paid_by), amount_paise=data.amount_paise, shares=shares)
+    rows = G.expense_rows(me, expense, account, data.description, data.category)
+    return expense_body(group_id, data, account), share_rows(data, shares), rows
+
+
+def split_shares(book: "_Book", group_id: str, data: GroupExpenseIn, today: date) -> dict[str, int]:
+    """Each member's share of an expense, checked: shared by the app and the web (S2)."""
     if data.occurred_on > today:
         raise _bad("The date can't be in the future.")
     live = {m["id"] for m in book.members_of(group_id, live_only=True)}
@@ -308,13 +320,11 @@ async def _expense_payload(
             shares = G.exact_shares(data.amount_paise, data.shares)
     except ValueError as exc:
         raise _bad(str(exc)) from None
-    me = book.me(group_id)
-    account = None
-    if str(data.paid_by) == me:
-        account = await _check_account(repo, user_id, data.account_id)
-    expense = G.Expense(id="", paid_by=str(data.paid_by), amount_paise=data.amount_paise, shares=shares)
-    rows = G.expense_rows(me, expense, account, data.description, data.category)
-    body = {
+    return shares
+
+
+def expense_body(group_id: str, data: GroupExpenseIn, account: str | None) -> dict:
+    return {
         "client_key": str(data.client_key),
         "group_id": group_id,
         "description": data.description,
@@ -326,8 +336,11 @@ async def _expense_payload(
         "note": data.note,
         "account_id": account,
     }
+
+
+def share_rows(data: GroupExpenseIn, shares: dict[str, int]) -> list[dict]:
     weights = data.weights if data.split == "shares" else {}
-    return body, [{"member_id": m, "share_paise": v, "weight": weights.get(m)} for m, v in shares.items()], rows
+    return [{"member_id": m, "share_paise": v, "weight": weights.get(m)} for m, v in shares.items()]
 
 
 @router.post("/{group_id}/expenses", status_code=status.HTTP_201_CREATED)
@@ -366,6 +379,8 @@ async def edit_expense(
         "group_id": group["id"], "action": "edited", "subject": "expense", "subject_id": current["id"],
         "detail": {**_expense_note(body), "before": before},
     })  # fmt: skip
+    # S2: an expense added on the web that waited for your account no longer waits.
+    await repo.dismiss_account_requests(user_id, "expense", current["id"])
     return await _one_expense(repo, user_id, saved["id"])
 
 
@@ -384,6 +399,8 @@ async def _one_expense(repo: LedgerRepository, user_id: str, expense_id: str) ->
 async def _set_deleted(repo, user_id, kind: str, entry_id: str, deleted: bool) -> Response:
     if not await repo.set_group_entry_deleted(user_id, kind, entry_id, deleted):
         raise _fail(status.HTTP_404_NOT_FOUND, "This entry no longer exists. Pull down to refresh.")
+    if deleted:
+        await repo.dismiss_account_requests(user_id, kind, entry_id)
     rows = await (repo.list_group_expenses if kind == "expense" else repo.list_group_settlements)(user_id, include_deleted=True)
     row = next((r for r in rows if r["id"] == entry_id), None)
     if row is not None:
@@ -461,6 +478,20 @@ async def restore_settlement(request: Request, settlement_id: EntityId, user_id:
 
 
 
+@router.delete("/{group_id}/members/{member_id}/link", status_code=status.HTTP_204_NO_CONTENT)
+@limiter.limit("30/minute")
+async def unlink_member(request: Request, group_id: EntityId, member_id: EntityId, user_id: UserId, repo: Repo) -> Response:
+    """Khata S2: stop whoever signed in as this name from using the group on the web.
+    Their name, shares and payments stay."""
+    book = await _book(repo, user_id)
+    _live_group(book, str(group_id))
+    member = next((m for m in book.members_of(str(group_id)) if m["id"] == str(member_id)), None)
+    if member is None or not member.get("linked_user_id"):
+        raise _fail(status.HTTP_404_NOT_FOUND, "Nobody is using this name on the web.")
+    await repo.set_member_link(user_id, member["id"], None)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 # Activity (Khata K3) ----------------------------------------------------------------------
 
 
@@ -476,6 +507,11 @@ async def group_activity(request: Request, group_id: EntityId, user_id: UserId, 
     logged = await repo.list_group_activity(user_id, gid)
     expenses = [e for e in await repo.list_group_expenses(user_id, include_deleted=True) if e["group_id"] == gid]
     settlements = [s for s in await repo.list_group_settlements(user_id, include_deleted=True) if s["group_id"] == gid]
+    return GroupActivityOut(activity=build_activity(expenses, settlements, logged))
+
+
+def build_activity(expenses: list[dict], settlements: list[dict], logged: list[dict]) -> list[ActivityOut]:
+    """Newest first. Shared by the app and the web (S2), with who made each change."""
 
     # An entry's first edit says what it was when it was added.
     first_before: dict[str, dict] = {}
@@ -489,12 +525,13 @@ async def group_activity(request: Request, group_id: EntityId, user_id: UserId, 
         out.append(ActivityOut(
             at=e["created_at"], action="added", subject="expense", subject_id=e["id"],
             description=was.get("description", e["description"]),
-            amount_paise=int(was.get("amount_paise", e["amount_paise"])),
+            amount_paise=int(was.get("amount_paise", e["amount_paise"])), by_member=e.get("recorded_by"),
         ))  # fmt: skip
     for s in settlements:
         out.append(ActivityOut(
             at=s["created_at"], action="added", subject="settlement", subject_id=s["id"],
             amount_paise=int(s["amount_paise"]), from_member=s["from_member"], to_member=s["to_member"],
+            by_member=s.get("recorded_by"),
         ))  # fmt: skip
     for a in logged:
         if a["action"] not in ("edited", "deleted", "restored") or a["subject"] not in ("expense", "settlement"):
@@ -505,7 +542,7 @@ async def group_activity(request: Request, group_id: EntityId, user_id: UserId, 
             at=a["created_at"], action=a["action"], subject=a["subject"], subject_id=a.get("subject_id"),
             description=d.get("description"), amount_paise=d.get("amount_paise"),
             before_description=before.get("description"), before_amount_paise=before.get("amount_paise"),
-            from_member=d.get("from_member"), to_member=d.get("to_member"),
+            from_member=d.get("from_member"), to_member=d.get("to_member"), by_member=a.get("by_member"),
         ))  # fmt: skip
     out.sort(key=lambda x: x.at, reverse=True)
-    return GroupActivityOut(activity=out)
+    return out

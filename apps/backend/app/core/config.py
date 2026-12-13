@@ -35,6 +35,8 @@ class Settings(BaseSettings):
     app_apk_url: str | None = Field(default=None, pattern=r"^https://")
     # Khata S1: shared links are https://<this>/k/<token>, served by this backend.
     public_base_url: str = Field(default="https://api.cuemoney.in", pattern=r"^https?://[^/]+$")
+    # Khata S2: the web app (an Expo web build), where group links offer "Join to add expenses".
+    web_app_url: str = Field(default="https://khata.cuemoney.in", pattern=r"^https?://[^/]+$")
 
     @field_validator("supabase_url")
     @classmethod

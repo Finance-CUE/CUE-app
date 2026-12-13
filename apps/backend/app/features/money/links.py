@@ -22,7 +22,8 @@ from pydantic import BaseModel, Field, StringConstraints, model_validator
 from app.core.config import Settings, get_settings
 from app.features.assessment.router import UserId
 from app.features.auth.router import limiter
-from app.features.money.groups_router import _book
+from app.features.money import groups as G
+from app.features.money.groups_router import _book, _check_account, _expense, _settlement, _weights
 from app.features.money.ledger_repository import LedgerRepository
 from app.features.money.ledger_router import EntityId, Repo, _fail
 from app.features.money.people import person_key
@@ -198,10 +199,16 @@ class LinksOut(BaseModel):
 
 
 class ResponseOut(BaseModel):
-    """Something a viewer did on a link: the app writes the words."""
+    """Something a viewer did on a link, or (S2) a web member: the app writes the words.
+
+    join     someone signed in on the web and claims the name `person` (member
+             from_member); `note` is who they are (their name or email).
+    account  an expense or payment of your own money was added on the web by
+             `person`; `note` says what. It waits for you to pick the account.
+    """
 
     id: str
-    kind: Literal["paid", "wrong"]
+    kind: Literal["paid", "wrong", "join", "account"]
     scope: Literal["person", "group"]
     person: str | None = None
     group_id: str | None = None
@@ -210,6 +217,8 @@ class ResponseOut(BaseModel):
     to_member: str | None = None
     amount_paise: int | None = None
     note: str | None = None
+    expense_id: str | None = None
+    settlement_id: str | None = None
     created_at: datetime
 
 
@@ -219,6 +228,10 @@ class ResponsesOut(BaseModel):
 
 class ResolveIn(_StrictRequest):
     status: Literal["confirmed", "rejected", "dismissed"]
+
+
+class AccountIn(_StrictRequest):
+    account_id: Annotated[str, StringConstraints(pattern=r"^[0-9a-fA-F-]{36}$")]
 
 
 class UpiIn(_StrictRequest):
@@ -321,14 +334,15 @@ async def list_responses(request: Request, user_id: UserId, repo: Repo) -> Respo
     out = []
     for r in rows:
         link = r.get("share_links") or {}
-        gid = link.get("group_id")
+        gid = link.get("group_id") or r.get("group_id")
         out.append(
             ResponseOut(
-                id=r["id"], kind=r["kind"], scope=link.get("scope") or "person",
+                id=r["id"], kind=r["kind"], scope=link.get("scope") or ("group" if gid else "person"),
                 person=r.get("person") or link.get("person"), group_id=gid, group_name=groups.get(gid) if gid else None,
                 from_member=r.get("from_member"), to_member=r.get("to_member"),
                 amount_paise=int(r["amount_paise"]) if r.get("amount_paise") is not None else None,
-                note=r.get("note"), created_at=r["created_at"],
+                note=r.get("note"), expense_id=r.get("expense_id"), settlement_id=r.get("settlement_id"),
+                created_at=r["created_at"],
             )
         )  # fmt: skip
     return ResponsesOut(responses=out)
@@ -339,9 +353,64 @@ async def list_responses(request: Request, user_id: UserId, repo: Repo) -> Respo
 async def resolve_response(
     request: Request, response_id: EntityId, payload: ResolveIn, user_id: UserId, repo: Repo
 ) -> Response:
-    """Confirm or Not received for "I've paid"; Got it for a note."""
+    """Confirm or Not received for "I've paid"; Got it for a note; (S2) Approve or
+    Decline someone joining on the web. An account row is answered by /account."""
+    row = next((r for r in await repo.list_pending_responses(user_id) if r["id"] == str(response_id)), None)
+    if row is not None and row["kind"] == "account" and payload.status == "confirmed":
+        raise _fail(status.HTTP_422_UNPROCESSABLE_CONTENT, "Pick the account first.")
+    if row is not None and row["kind"] == "join" and payload.status == "confirmed":
+        members = await repo.list_group_members(user_id)
+        if any(str(m["group_id"]) == str(row["group_id"]) and m.get("linked_user_id") == str(row["requester_id"])
+               for m in members):  # fmt: skip
+            raise _fail(status.HTTP_409_CONFLICT, "They're already in this group under another name.")
+        if not await repo.set_member_link(user_id, str(row["from_member"]), str(row["requester_id"])):
+            raise _fail(status.HTTP_409_CONFLICT, "Someone else already has that name. Decline this one.")
     if not await repo.resolve_response(user_id, str(response_id), payload.status):
         raise _fail(status.HTTP_404_NOT_FOUND, "This was already answered. Pull down to refresh.")
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/responses/{response_id}/account", status_code=status.HTTP_204_NO_CONTENT)
+@limiter.limit("60/minute")
+async def pick_account(
+    request: Request, response_id: EntityId, payload: AccountIn, user_id: UserId, repo: Repo
+) -> Response:
+    """S2: the account your money moved through, for an expense or payment someone
+    added on the web. Writes your ledger rows, as if you had added it yourself."""
+    row = next((r for r in await repo.list_pending_responses(user_id) if r["id"] == str(response_id)), None)
+    if row is None or row["kind"] != "account":
+        raise _fail(status.HTTP_404_NOT_FOUND, "This was already answered. Pull down to refresh.")
+    account = await _check_account(repo, user_id, payload.account_id)
+    book = await _book(repo, user_id)
+    me = book.me(str(row["group_id"]))
+    if row.get("expense_id"):
+        e = next((x for x in book.expenses if x["id"] == str(row["expense_id"])), None)
+        if e is None or e["paid_by"] != me:
+            await repo.resolve_response(user_id, row["id"], "dismissed")
+            raise _fail(status.HTTP_404_NOT_FOUND, "That expense changed. Pull down to refresh.")
+        x = _expense(e)
+        weights = _weights(e)
+        body = {
+            "id": e["id"], "client_key": e["client_key"], "group_id": e["group_id"], "description": e["description"],
+            "category": e["category"], "amount_paise": x.amount_paise, "paid_by": x.paid_by, "split": e["split"],
+            "occurred_on": str(e["occurred_on"])[:10], "note": e.get("note"), "account_id": account,
+        }  # fmt: skip
+        shares = [{"member_id": m, "share_paise": v, "weight": weights.get(m)} for m, v in x.shares.items()]
+        rows = G.expense_rows(me, x, account, e["description"], e["category"])
+        if await repo.put_group_expense(user_id, body, shares, rows) is None:
+            raise _fail(status.HTTP_404_NOT_FOUND, "That expense changed. Pull down to refresh.")
+    else:
+        s = next((x for x in book.settlements if x["id"] == str(row["settlement_id"])), None)
+        if s is None or me not in (s["from_member"], s["to_member"]):
+            await repo.resolve_response(user_id, row["id"], "dismissed")
+            raise _fail(status.HTTP_404_NOT_FOUND, "That payment changed. Pull down to refresh.")
+        names = {m["id"]: m["name"] for m in book.members_of(str(row["group_id"]))}
+        other = names.get(s["to_member"] if s["from_member"] == me else s["from_member"], "someone")
+        desc = f"{other} paid you" if s["to_member"] == me else f"You paid {other}"
+        rows = G.settlement_rows(me, _settlement(s), account, desc)
+        if not await repo.set_settlement_account(user_id, s["id"], account, rows):
+            raise _fail(status.HTTP_404_NOT_FOUND, "That payment changed. Pull down to refresh.")
+    await repo.resolve_response(user_id, row["id"], "confirmed")
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

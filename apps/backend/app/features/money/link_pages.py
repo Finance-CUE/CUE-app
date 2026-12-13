@@ -18,6 +18,7 @@ from urllib.parse import parse_qs, quote, urlencode
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
+from app.core.config import get_settings
 from app.features.auth.router import limiter
 from app.features.money.khata_nudges import rupees
 from app.features.money.ledger_repository import LedgerRepository
@@ -243,7 +244,12 @@ def group_page(v: GroupView, token: str, pending: list[dict], sent: str | None, 
         body.append(f'<div class="card"><h2>Settle up</h2>{"".join(steps)}</div>')
     if expenses:
         body.append(f'<div class="card"><h2>Expenses</h2>{expenses}</div>')
-    body.append(f'<div class="card">{_wrong_form(token, ask_name=True)}</div>')
+    join = f"{get_settings().web_app_url}/w/join/{token}"
+    body.append(
+        f'<div class="card"><a class="btn primary" href="{esc(join)}">Join to add expenses</a>'
+        '<p class="muted">Sign in, pick your name, and add expenses and payments yourself.</p>'
+        f"{_wrong_form(token, ask_name=True)}</div>"
+    )
     return page(f"{v.owner} shared {v.group} on CUE Khata", "".join(body))
 
 

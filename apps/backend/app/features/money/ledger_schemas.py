@@ -573,6 +573,8 @@ class GroupMemberOut(BaseModel):
     removed: bool
     # Positive: the group owes them. Negative: they owe.
     balance_paise: int
+    # Khata S2: someone signed in on the web holds this name.
+    linked: bool = False
 
 
 class GroupOut(BaseModel):
@@ -847,6 +849,8 @@ class ActivityOut(BaseModel):
     # Payments: who paid whom (member ids).
     from_member: str | None = None
     to_member: str | None = None
+    # Khata S2: the member who made the change on the web; None is the group's creator.
+    by_member: str | None = None
 
 
 class GroupActivityOut(BaseModel):
