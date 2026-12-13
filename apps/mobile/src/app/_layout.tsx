@@ -1,7 +1,7 @@
 import '../../global.css';
 
 import { useEffect } from 'react';
-import { useColorScheme } from 'react-native';
+import { Platform, useColorScheme } from 'react-native';
 import {
   DarkTheme,
   DefaultTheme,
@@ -26,6 +26,9 @@ import { FONT_ASSETS } from '@/features/theme/fonts';
 import { UpdateGate } from '@/features/updates/UpdateGate';
 
 const CUE_BACKGROUND = '#FAF7F2';
+// Khata on the web (S2) runs this same app at khata.cuemoney.in: no app updates
+// or privacy shield there, and no phone system bars to colour.
+const WEB = Platform.OS === 'web';
 
 export default function RootLayout() {
   const colorScheme = useColorScheme();
@@ -42,6 +45,7 @@ export default function RootLayout() {
   }, [restore, hydrateAssessment]);
 
   useEffect(() => {
+    if (WEB) return;
     const configureSystemUI = async () => {
       try {
         await SystemUI.setBackgroundColorAsync(CUE_BACKGROUND);
@@ -65,8 +69,8 @@ export default function RootLayout() {
           <StatusBar style="dark" />
 
           <AnimatedSplashOverlay />
-          <PrivacyShield />
-          <UpdateGate />
+          {WEB ? null : <PrivacyShield />}
+          {WEB ? null : <UpdateGate />}
 
           <Stack
             screenOptions={{
