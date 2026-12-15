@@ -1,9 +1,9 @@
-"""Pure money logic: subscription billing dates, net worth and the balance trend. No I/O."""
+"""Pure money logic: subscription billing dates. No I/O.
+
+Balances, net worth and the trend come from the ledger (ledger.py, legacy.py)."""
 
 import calendar
-from datetime import date, timedelta, tzinfo
-
-from app.features.money.schemas import BalanceSnapshot, Spend, StartingMoney, TrendPoint
+from datetime import date, timedelta
 
 
 def billing_date(month_first: date, billing_day: int) -> date:
@@ -39,30 +39,3 @@ def due_months(
             due.append(month)
         month = _next_month(month)
     return due
-
-
-def net_worth(
-    starting: StartingMoney | None, lent_open_paise: int, borrowed_open_paise: int
-) -> int | None:
-    """None until the user has set starting money. Spends are already out of the balance."""
-    if starting is None:
-        return None
-    return starting.bank_paise + starting.cash_paise + lent_open_paise - borrowed_open_paise
-
-
-def build_trend(
-    history: list[BalanceSnapshot], spends: list[Spend], start: date, today: date, tz: tzinfo
-) -> list[TrendPoint]:
-    """One point per local day: the latest snapshot's total on or before it (else None)."""
-    snaps = sorted(history, key=lambda h: h.recorded_at)
-    spent: dict[date, int] = {}
-    for s in spends:
-        spent[s.spent_on] = spent.get(s.spent_on, 0) + s.amount_paise
-    points, i, balance = [], 0, None
-    for offset in range((today - start).days + 1):
-        day = start + timedelta(days=offset)
-        while i < len(snaps) and snaps[i].recorded_at.astimezone(tz).date() <= day:
-            balance = snaps[i].bank_paise + snaps[i].cash_paise
-            i += 1
-        points.append(TrendPoint(date=day, balance_paise=balance, spent_paise=spent.get(day, 0)))
-    return points

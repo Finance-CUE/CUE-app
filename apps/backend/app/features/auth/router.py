@@ -19,6 +19,7 @@ from slowapi.util import get_remote_address
 from app.api.dependencies.auth import AuthClient, CurrentClaims, Profiles
 from app.features.auth.identifiers import mask_phone, to_e164
 from app.features.auth.schemas import (
+    DeleteAccountRequest,
     EmailRequest,
     GoogleSignInRequest,
     LoginRequest,
@@ -148,6 +149,26 @@ async def logout(
 @router.get("/me")
 async def me(claims: CurrentClaims) -> UserResponse:
     return user_from_claims(claims)
+
+
+@router.post("/delete-account", status_code=status.HTTP_204_NO_CONTENT)
+@limiter.limit("5/hour")
+async def delete_account(
+    request: Request,
+    payload: DeleteAccountRequest,
+    claims: CurrentClaims,
+    auth: AuthClient,
+) -> None:
+    """Delete account: everything the user saved, then their login. Permanent.
+
+    The data goes first, in a safe order (sql/016 delete_user_data), so the
+    login's cascade has nothing left that could block it. If the login delete
+    then fails, the account is empty and asking again finishes the job.
+    """
+    user = user_from_claims(claims)
+    await request.app.state.money_repo.delete_user_data(user.id)
+    await auth.delete_user(user.id)
+    logger.info("account deleted")
 
 
 @router.put("/phone")

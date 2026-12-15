@@ -5,6 +5,7 @@ Amounts are integer paise. Request models are strict: no type coercion
 are the exception: they arrive as ISO strings and are parsed.
 """
 
+import uuid
 from datetime import date, datetime
 from typing import Annotated, Literal
 
@@ -63,6 +64,29 @@ class SpendCreate(_StrictRequest):
         return self
 
 
+class SpendUpdate(_StrictRequest):
+    """Edit a logged spend. Subscription payments are edited through their subscription."""
+
+    description: _Description
+    amount_paise: _Positive
+    category: Literal["food", "groceries", "transport", "shopping", "bills", "fun", "other"]
+    spent_on: _BoundedDate
+
+
+_OptionalId = Annotated[uuid.UUID, Field(strict=False)] | None
+
+
+class SettleRequest(_StrictRequest):
+    """Where the money came back to or was paid from.
+
+    account_id is the account chip. Older apps send only method: cash settles
+    against the Cash account, UPI (or nothing) against the bank account.
+    """
+
+    method: Literal["cash", "upi"] | None = None
+    account_id: _OptionalId = None
+
+
 class StartingMoneyPut(_StrictRequest):
     bank_paise: _NonNegative
     cash_paise: _NonNegative
@@ -73,6 +97,12 @@ class KhataCreate(_StrictRequest):
     person: _Name
     amount_paise: _Positive
     note: _Note = None
+    # The account chip (default Cash). Older apps send neither field.
+    account_id: _OptionalId = None
+    client_key: _OptionalId = None
+    # Quick Add Lend and Borrow (P3): when it happened (default today) and an optional due date.
+    occurred_on: _BoundedDate | None = None
+    due_on: _BoundedDate | None = None
 
 
 class SubscriptionCreate(_StrictRequest):
@@ -98,6 +128,8 @@ class NudgesPut(_StrictRequest):
     pre_spend: StrictBool
     patterns: StrictBool
     weekly: StrictBool
+    # Khata K3: due dates and money open for a month. Older apps leave it out (unchanged).
+    khata: StrictBool | None = None
 
 
 class Spend(BaseModel):
@@ -116,6 +148,26 @@ class KhataEntry(BaseModel):
     amount_paise: int
     note: str | None
     created_at: datetime
+    # P3: what is still open after part payments, and the due date if one was set.
+    outstanding_paise: int | None = None
+    due_on: date | None = None
+
+
+class PersonSettle(_StrictRequest):
+    """A payment between the user and one person, any amount (spec Settlement).
+
+    from_them: they paid the user (reduces money lent); otherwise the user paid
+    them (reduces money borrowed). More than is open needs allow_over: the rest
+    becomes a new entry the other way.
+    """
+
+    client_key: Annotated[uuid.UUID, Field(strict=False)]
+    person: _Name
+    from_them: StrictBool
+    amount_paise: _Positive
+    account_id: Annotated[uuid.UUID, Field(strict=False)]
+    occurred_on: _BoundedDate
+    allow_over: StrictBool = False
 
 
 class Subscription(BaseModel):
@@ -143,12 +195,6 @@ class TrendPoint(BaseModel):
     spent_paise: int
 
 
-class BalanceSnapshot(BaseModel):
-    bank_paise: int
-    cash_paise: int
-    recorded_at: datetime
-
-
 class NudgeTemplate(BaseModel):
     archetype: str
     kind: Literal["pattern", "pre_spend", "spike", "weekly"]
@@ -163,8 +209,16 @@ class StartingMoney(BaseModel):
 
 
 class MoneySummary(BaseModel):
+    """The old app's summary, served from the ledger (see legacy.build_summary)."""
+
     net_worth_paise: int | None
+    # Today's bank and cash balances; null until the user has an account.
     starting_money: StartingMoney | None
+    # Kept for older apps. Balances are always current now, so these are 0.
+    spent_since_update_paise: int = 0
+    received_since_update_paise: int = 0
+    # Bank + cash now (the spec's available balance).
+    balance_paise: int | None = None
     owed_to_you_paise: int
     you_owe_paise: int
 
@@ -173,11 +227,14 @@ class Nudges(BaseModel):
     pre_spend: bool
     patterns: bool
     weekly: bool
+    khata: bool = True
 
 
 class PlannedNudge(BaseModel):
     id: str
-    kind: Literal["pattern", "pre_spend", "spike", "weekly", "subscription"]
+    kind: Literal["pattern", "pre_spend", "spike", "weekly", "subscription", "khata"]
     title: str
     body: str
     fire_at: datetime
+    # Khata notifications open this person's screen when tapped.
+    person: str | None = None

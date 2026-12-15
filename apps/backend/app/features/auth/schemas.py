@@ -6,6 +6,7 @@ from ever reaching Supabase unchecked.
 """
 
 import re
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
@@ -135,3 +136,9 @@ class SessionResponse(BaseModel):
     token_type: str = "bearer"
     expires_in: int
     user: UserResponse
+
+
+class DeleteAccountRequest(_StrictModel):
+    """Delete account: the user types DELETE to confirm. Everything they saved goes, for good."""
+
+    confirm: Literal["DELETE"]

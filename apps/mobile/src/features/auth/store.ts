@@ -1,3 +1,6 @@
+import { useOutbox } from '@/features/money/offline/outbox';
+import { usePrivacyStore } from '@/features/money/privacy';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 
 import { setSessionExpiredHandler } from '@/lib/api';
@@ -21,6 +24,8 @@ interface AuthState {
   setUser: (user: AuthUser) => void;
   restore: () => Promise<void>;
   signOut: () => Promise<void>;
+  /** Delete account on the server, then wipe everything CUE kept on this phone. Throws if the server refused. */
+  deleteAccount: () => Promise<void>;
 }
 
 export const useAuthStore = create<AuthState>((set, get) => ({
@@ -72,8 +77,24 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     await clearTokens();
     queryClient.clear();
     cancelAllNudges().catch(() => {});
+    // Entries still waiting to sync belong to this account: never send them as the next one.
+    useOutbox.getState().clearAll();
     // Otherwise the next Google tap silently reuses this account.
     await forgetGoogleAccount();
+    set({ status: 'unauthenticated', user: null });
+  },
+
+  deleteAccount: async () => {
+    // The server deletes first; if it fails, nothing on the phone is touched and the error shows.
+    await authApi.deleteAccount();
+    await clearTokens();
+    queryClient.clear();
+    cancelAllNudges().catch(() => {});
+    await forgetGoogleAccount();
+    useOutbox.getState().clearAll();
+    usePrivacyStore.setState({ hidden: false, startHidden: false });
+    // What CUE kept on this phone: queued entries, receipt links, privacy choices.
+    await AsyncStorage.multiRemove(['cue.outbox', 'cue.receipts', 'cue.amountsHidden', 'cue.startHidden']).catch(() => {});
     set({ status: 'unauthenticated', user: null });
   },
 }));

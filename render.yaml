@@ -22,6 +22,44 @@ services:
         sync: false
       - key: SUPABASE_JWKS_URL
         sync: false
-      # Native apps send no Origin header; this only matters for Expo web.
+      # Native apps send no Origin header. Khata on the web (S2) calls from here.
       - key: CORS_ORIGINS
-        value: ""
+        value: https://khata.cuemoney.in
+
+  # Khata on the web (Khata S2): the Expo app's web build, at khata.cuemoney.in.
+  # Only the /w pages: groups people shared with you. One page app, so every
+  # path serves index.html.
+  - type: web
+    name: cue-khata-web
+    runtime: static
+    autoDeploy: false
+    buildCommand: corepack enable && pnpm install --frozen-lockfile && cd apps/mobile && npx expo export --platform web
+    staticPublishPath: apps/mobile/dist
+    domains:
+      - khata.cuemoney.in
+    envVars:
+      # Same Node as the laptop builds with (pnpm 11 needs 22 or newer).
+      - key: NODE_VERSION
+        value: 22.23.1
+      - key: EXPO_PUBLIC_API_URL
+        value: https://api.cuemoney.in/api/v1
+      # Public by design (it names the app to Google); the same one the APK uses.
+      - key: EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID
+        sync: false
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    headers:
+      - path: /*
+        name: Content-Security-Policy
+        value: "default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; frame-src https://accounts.google.com/gsi/; connect-src 'self' https://api.cuemoney.in https://accounts.google.com/gsi/; img-src 'self' data: https:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
+      - path: /*
+        name: Permissions-Policy
+        value: camera=(), microphone=(), geolocation=()

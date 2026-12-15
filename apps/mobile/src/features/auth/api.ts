@@ -55,3 +55,8 @@ export async function fetchMe(): Promise<AuthUser> {
 export async function logout(): Promise<void> {
   await api.post('/auth/logout');
 }
+
+/** Delete account: everything the user saved, then their login. Permanent. */
+export async function deleteAccount(): Promise<void> {
+  await api.post('/auth/delete-account', { confirm: 'DELETE' });
+}
