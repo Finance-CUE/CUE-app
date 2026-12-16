@@ -15,6 +15,8 @@ from app.features.money.link_pages import router as link_pages_router
 from app.core.config import get_settings
 from app.features.assessment.repository import AssessmentRepository, AssessmentStoreError
 from app.features.auth.router import limiter
+from app.features.engine.repository import EngineRepository
+from app.features.privacy.repository import PrivacyRepository
 from app.features.money.ledger_repository import LedgerRepository
 from app.features.money.repository import MoneyStoreError
 from app.features.auth.profiles import ProfileStore
@@ -35,6 +37,9 @@ async def lifespan(app: FastAPI):
         app.state.assessment_repo = AssessmentRepository(settings, client)
         # One repository for the money and ledger routes (LedgerRepository extends MoneyRepository).
         app.state.money_repo = LedgerRepository(settings, client)
+        # v1.4: engine rules and runs, and the app's event log.
+        app.state.engine_repo = EngineRepository(settings, client)
+        app.state.privacy_repo = PrivacyRepository(settings, client)
         yield
 
 
