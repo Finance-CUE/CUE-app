@@ -39,3 +39,10 @@ test('client keys are distinct v4 UUIDs', () => {
     assert.match(k, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   }
 });
+
+test('the Khata chip prefers the default account unless it is a card', () => {
+  const hdfc = { ...account('hdfc', 'savings'), is_default: true };
+  assert.equal(defaultKhataAccount([account('cash', 'cash'), hdfc]), 'hdfc');
+  const card = { ...account('card', 'credit_card'), is_default: true };
+  assert.equal(defaultKhataAccount([account('hdfc', 'savings'), account('cash', 'cash'), card]), 'cash');
+});

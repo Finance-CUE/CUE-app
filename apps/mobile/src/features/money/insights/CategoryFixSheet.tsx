@@ -9,6 +9,7 @@ import { categoryName, EXPENSE_CATEGORIES, INCOME_CATEGORIES } from '../quickAdd
 import { FormError, Sheet } from '../sheets/Sheet';
 import type { LedgerTxn } from '../types';
 import { merchantOf } from './merchant';
+import { track } from '@/features/events/tracker';
 
 /**
  * Long-press a row to fix its category (suggestion 18). After the change CUE asks
@@ -26,6 +27,7 @@ export function CategoryFixSheet({ txn, onClose, onDone }: { txn: LedgerTxn | nu
   const save = async (category: string, remember: boolean) => {
     try {
       await fix.mutateAsync({ id: txn.id, category, remember });
+      track('category_changed', { from: txn.category, to: category, remember, via: 'long_press' });
     } catch (err) {
       setError(toErrorMessage(err, "Couldn't change it. Please try again."));
       return;

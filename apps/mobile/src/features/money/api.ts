@@ -108,9 +108,23 @@ export async function updateAccount({ id, today, ...input }: AccountUpdate & { i
   return result.data;
 }
 
-/** Only at ₹0; the server refuses otherwise (409) with the reason. */
+/** v1.4: allowed with money in it (still counted in net worth); 409 while a Goal Jar uses it. */
 export async function archiveAccount({ id, today }: { id: string; today: string }): Promise<void> {
   await api.post(`/money/accounts/${id}/archive`, undefined, { params: { today } });
+}
+
+/** Back in the pickers; 409 at 10 open accounts or when the name is taken. */
+export async function unarchiveAccount({ id }: { id: string }): Promise<void> {
+  await api.post(`/money/accounts/${id}/unarchive`);
+}
+
+export async function makeDefaultAccount({ id }: { id: string }): Promise<void> {
+  await api.post(`/money/accounts/${id}/default`);
+}
+
+/** Only an account with nothing but its opening balance; 409 otherwise, with the reason. */
+export async function deleteAccount({ id }: { id: string }): Promise<void> {
+  await api.delete(`/money/accounts/${id}`);
 }
 
 export async function addAccount({ today, ...input }: AccountInput & { today: string }): Promise<Account> {

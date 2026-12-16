@@ -8,10 +8,10 @@ export function khataAccounts(accounts: Account[]): Account[] {
   return accounts.filter((a) => !a.archived && a.kind !== 'credit_card');
 }
 
-/** The chip's default: the first Cash account, else the first account offered. */
+/** The chip's default: the default account (v1.4) if offered, else the first Cash account, else the first offered. */
 export function defaultKhataAccount(accounts: Account[]): string | null {
   const offered = khataAccounts(accounts);
-  return (offered.find((a) => a.kind === 'cash') ?? offered[0])?.id ?? null;
+  return (offered.find((a) => a.is_default) ?? offered.find((a) => a.kind === 'cash') ?? offered[0])?.id ?? null;
 }
 
 /**

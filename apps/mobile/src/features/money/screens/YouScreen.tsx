@@ -8,6 +8,9 @@ import { Alert, AppState, Linking, Switch, Text, TouchableOpacity, View } from '
 import { fetchResult } from '@/features/assessment/api';
 import { COLORS, HEADING_FONT, FONT, useDashboardTheme } from '@/features/money/palette';
 import { useAuthStore } from '@/features/auth/store';
+import { track } from '@/features/events/tracker';
+import { fetchExportLink } from '@/features/privacy/api';
+import { toErrorMessage } from '@/lib/api';
 import { versionLine } from '@/features/updates/version';
 import { Sparkline } from '../components/Sparkline';
 import { Card, ScreenHeader, ScreenScroll, SecondaryButton, useProfileAvatar } from '../components/ui';
@@ -71,6 +74,8 @@ export function YouScreen() {
   const startHidden = usePrivacyStore((s) => s.startHidden);
   const [deleting, setDeleting] = useState(false);
   const [editingUpi, setEditingUpi] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [exportNote, setExportNote] = useState<string | null>(null);
   const upi = useUpi();
   const setStartHidden = usePrivacyStore((s) => s.setStartHidden);
   const router = useRouter();
@@ -235,6 +240,37 @@ export function YouScreen() {
         <Text style={{ fontFamily: FONT.regular, fontSize: 12, color: COLORS.muted }}>
           While amounts are hidden, CUE's preview in your recent apps is covered, and screenshots are blocked on Android.
         </Text>
+      </Card>
+
+      <Card>
+        <Text style={{ fontSize: 18, color: COLORS.text, marginBottom: 6, fontFamily: HEADING_FONT }}>Your data</Text>
+        <TouchableOpacity
+          accessibilityRole="button"
+          disabled={exporting}
+          onPress={async () => {
+            setExporting(true);
+            setExportNote(null);
+            try {
+              const link = await fetchExportLink();
+              await Linking.openURL(link.url);
+              track('data_exported');
+              setExportNote('Your browser is saving the file. The link works for ten minutes.');
+            } catch (err) {
+              setExportNote(toErrorMessage(err, "Couldn't make the download. Please try again."));
+            } finally {
+              setExporting(false);
+            }
+          }}
+          style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 10 }}>
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontFamily: FONT.medium, fontSize: 15, color: COLORS.text }}>Download my data</Text>
+            <Text style={{ fontFamily: FONT.regular, fontSize: 12, color: COLORS.muted }}>
+              Everything CUE keeps for you, as one file (JSON) your browser saves.
+            </Text>
+          </View>
+          <Text style={{ fontFamily: FONT.semibold, fontSize: 14, color: theme.accentText }}>{exporting ? 'Making…' : 'Download'}</Text>
+        </TouchableOpacity>
+        {exportNote ? <Text style={{ fontFamily: FONT.regular, fontSize: 12, color: COLORS.muted }}>{exportNote}</Text> : null}
       </Card>
 
       <TouchableOpacity

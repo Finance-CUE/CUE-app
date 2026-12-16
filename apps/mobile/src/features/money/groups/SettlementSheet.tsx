@@ -11,6 +11,7 @@ import { afterPaymentLine, personalOpen } from '../khata';
 import { useRupees } from '../privacy';
 import { FieldError, FormError, Sheet, useGuardedSubmit } from '../sheets/Sheet';
 import type { Account, Group, KhataPerson } from '../types';
+import { track } from '@/features/events/tracker';
 
 type When = 'today' | 'yesterday' | 'other';
 const WHEN: { value: When; label: string }[] = [
@@ -148,6 +149,7 @@ export function SettlementSheet({
             allow_over: allowOver,
           });
           const settled = paise === openWith ? ' · Settled' : '';
+          track('person_settled', { from_them: fromThem, full: paise === openWith });
           onDone(fromThem ? `${name} paid you ${formatRupees(paise)}${settled}` : `You paid ${name} ${formatRupees(paise)}${settled}`);
         } else if (groupId && from && to && paise && date) {
           await addGroup.mutateAsync({
@@ -160,6 +162,7 @@ export function SettlementSheet({
             occurred_on: date,
             account_id: involvesMe ? accountId : null,
           });
+          track('person_settled', { group: true });
           onDone('Settlement saved');
         }
       },

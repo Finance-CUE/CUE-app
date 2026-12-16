@@ -42,6 +42,19 @@ export function setSessionExpiredHandler(handler: (() => void) | null): void {
   onSessionExpired = handler;
 }
 
+/**
+ * Set by the event log (v1.4): told about every request that failed for good,
+ * as its path and a status code, "timeout" or "network". A callback for the
+ * same reason as above.
+ */
+let onRequestFailed: ((url: string | undefined, code: number | string) => void) | null = null;
+
+export function setRequestFailedHandler(
+  handler: ((url: string | undefined, code: number | string) => void) | null,
+): void {
+  onRequestFailed = handler;
+}
+
 api.interceptors.request.use((config) => {
   const token = getAccessToken();
 
@@ -83,6 +96,8 @@ api.interceptors.response.use(
     const config = error.config as RetriableConfig | undefined;
 
     if (error.response?.status !== 401 || !config || config._retried) {
+      const code = error.response?.status ?? (error.code === 'ECONNABORTED' ? 'timeout' : 'network');
+      onRequestFailed?.(config?.url, code);
       return Promise.reject(error);
     }
 

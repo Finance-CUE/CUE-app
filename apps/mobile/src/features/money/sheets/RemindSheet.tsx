@@ -11,6 +11,7 @@ import { reminderMessage, shareLinks, tonesFor } from '../k3';
 import { withLink } from '../s1';
 import type { KhataPerson, ReminderChannel, ReminderTone } from '../types';
 import { FormError, Sheet } from './Sheet';
+import { track } from '@/features/events/tracker';
 
 /**
  * Remind on WhatsApp or SMS (Khata spec K3, Level 1). The user picks a tone,
@@ -100,6 +101,7 @@ export function RemindSheet({
       setError(channel === 'sms' ? "Couldn't open messages on this phone." : "Couldn't open WhatsApp. Try SMS instead.");
       return;
     }
+    track('reminder_prepared', { channel, tone, with_link: withUrl });
     // Opened: note it. A failed note never stops the reminder itself.
     await send.mutateAsync({ input: { person: person.name, tone, channel }, today }).catch(() => undefined);
     onClose();

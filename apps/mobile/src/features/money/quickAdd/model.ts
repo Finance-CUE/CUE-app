@@ -112,12 +112,14 @@ export function smartDefaults(
   return match ? { category: match.category, accountId: match.account_id } : null;
 }
 
-/** "Account chip, defaulting to the last account used for this type." */
+/** "Account chip, defaulting to the last account used for this type", then the default account (v1.4). */
 export function defaultAccountId(accounts: Account[], history: LedgerTxn[], type: EntryKind): string | null {
   const open = accounts.filter((a) => !a.archived);
   const usable = (id: string | null) => (id && open.some((a) => a.id === id) ? id : null);
   const last = newestFirst(history, type).map((t) => usable(t.account_id)).find(Boolean);
   if (last) return last;
+  const chosen = open.find((a) => a.is_default);
+  if (chosen) return chosen.id;
   // First time: income lands in a bank account; spending and transfers start from the top account.
   const bank = open.find((a) => a.kind === 'savings' || a.kind === 'current');
   return (type === 'income' ? bank?.id : undefined) ?? open[0]?.id ?? null;

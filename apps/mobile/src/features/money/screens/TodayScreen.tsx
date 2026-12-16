@@ -43,6 +43,8 @@ import { ThisMonthCard } from '../today/ThisMonthCard';
 import { MAX_WEEKS_AHEAD, PastDateBanner, TodayHeader } from '../today/TodayHeader';
 import { TodayTransactions } from '../transactions/TodayTransactions';
 import { useTxnFlows } from '../transactions/useTxnFlows';
+import { useScreenLoaded } from '@/features/events/hooks';
+import { track } from '@/features/events/tracker';
 
 type SheetName = 'addAccount' | null;
 /** Scrolled this far, the header collapses to a 56px bar (spec 4.1). */
@@ -97,6 +99,7 @@ export function TodayScreen() {
   const accounts = netWorth.data?.accounts ?? [];
   const byId = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
   const month = useMonth(todayISO);
+  useScreenLoaded('today', Boolean(netWorth.data && month.data));
   const spark = useNetWorthHistory(todayISO, 30);
   const dues = useDues(plusDays(todayISO, -OVERDUE_DAYS), plusDays(todayISO, 7 * MAX_WEEKS_AHEAD + 7), true);
   const dueDates = useMemo(
@@ -137,11 +140,12 @@ export function TodayScreen() {
         category: read.merchant ? (suggestExpenseCategory(read.merchant) ?? undefined) : undefined,
         occurred_on: read.date ?? todayISO,
       }),
+      'receipt',
       uri,
     );
   };
   const online = useNetworkState().isInternetReachable !== false;
-  const openDraft = (d: AskDraft) => {
+  const openDraft = (d: AskDraft, spoken: boolean) => {
     setAsking(null);
     if (d.type === 'lend' || d.type === 'borrow') {
       shared.openLend(d.type === 'lend' ? 'lent' : 'borrowed', {
@@ -149,7 +153,7 @@ export function TodayScreen() {
       });
       return;
     }
-    flows.openDraft(draftTxn(d));
+    flows.openDraft(draftTxn(d), spoken ? 'voice' : 'ask');
   };
   // Quick Add, a transaction's detail, Update balance and the Undo toast.
   const flows = useTxnFlows({
@@ -180,10 +184,12 @@ export function TodayScreen() {
   };
   const refresh = async () => {
     setRefreshing(true);
+    const started = Date.now();
     try {
       await queryClient.invalidateQueries({ queryKey: ['money'] });
     } finally {
       setRefreshing(false);
+      track('refresh_done', { screen: 'today', ms: Date.now() - started });
     }
   };
   const close = () => setSheet(null);

@@ -14,6 +14,7 @@ import { directionWord, personalOpen, personSentence, personSubline, sortPeople 
 import { useRupees } from '../privacy';
 import { LightButton } from '../today/parts';
 import type { KhataPerson } from '../types';
+import { useScreenLoaded } from '@/features/events/hooks';
 
 type Tab = 'people' | 'groups';
 type Filter = 'owed' | 'owe' | null;
@@ -55,6 +56,7 @@ export function KhataScreen() {
   };
   const today = toISODate(useToday());
   const peopleQuery = useKhataPeople(today);
+  useScreenLoaded('khata', Boolean(peopleQuery.data));
   const groups = useGroups();
   const accounts = useNetWorth(today).data?.accounts ?? [];
   const flows = useSharedFlows({ accounts, onGroupCreated: (id) => router.push(`/group/${id}` as Href) });

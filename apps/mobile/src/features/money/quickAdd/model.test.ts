@@ -122,3 +122,15 @@ test('low balance is a quiet note, never for a credit card', () => {
   assert.equal(lowBalanceNote(undefined, 500_00, formatRupees), null);
   assert.equal(savedLabel('expense'), 'Expense saved');
 });
+
+test('with no last-used account the chip starts on the default account', () => {
+  const sbi = { ...account('sbi', 'savings'), is_default: true };
+  const accounts = [account('cash', 'cash'), account('hdfc', 'savings'), sbi];
+  assert.equal(defaultAccountId(accounts, [], 'expense'), 'sbi');
+  assert.equal(defaultAccountId(accounts, [], 'income'), 'sbi');
+  // The last one used still wins.
+  assert.equal(defaultAccountId(accounts, [txn('expense', 'Chai', 'cash', '2026-11-14')], 'expense'), 'cash');
+  // An archived default is ignored.
+  const archived = { ...sbi, archived: true };
+  assert.equal(defaultAccountId([account('cash', 'cash'), archived], [], 'expense'), 'cash');
+});

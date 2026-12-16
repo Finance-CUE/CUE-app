@@ -27,6 +27,7 @@ import type { AssessmentResult } from '@/features/assessment/types';
 import { useAuthStore } from '@/features/auth/store';
 import { toErrorMessage } from '@/lib/api';
 import { queryClient } from '@/lib/queryClient';
+import { track } from '@/features/events/tracker';
 
 type Phase = 'loading' | 'intro' | 'question' | 'analyzing' | 'results' | 'failed';
 
@@ -51,6 +52,8 @@ export function AssessmentFlowScreen({ retake = false }: { retake?: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<AssessmentResult | null>(null);
   const inFlight = useRef(false);
+  // v1.4 event log: when the questions started, for assessment_completed's seconds.
+  const startedAt = useRef(Date.now());
   const signOut = useAuthStore((state) => state.signOut);
 
   // First-time signup cannot back out of the quiz (Android back swallowed; iOS
@@ -68,6 +71,7 @@ export function AssessmentFlowScreen({ retake = false }: { retake?: boolean }) {
     setPhase('loading');
     try {
       if (retake) {
+        track('retake_started');
         // Retake starts clean: ignore the existing result and any saved progress.
         setAnswers({});
         setMoneyWhy(null);
@@ -102,6 +106,10 @@ export function AssessmentFlowScreen({ retake = false }: { retake?: boolean }) {
     load();
   }, [load]);
 
+  useEffect(() => {
+    if (phase === 'results' && result) track('result_viewed', { archetype: result.primary.slug });
+  }, [phase, result]);
+
   const handleContinue = async () => {
     // A ref, not isSubmitting: state is stale between renders, so two fast taps
     // would both pass a state check and send two requests.
@@ -117,12 +125,14 @@ export function AssessmentFlowScreen({ retake = false }: { retake?: boolean }) {
       if (index < MONEY_WHY_INDEX) {
         const question = QUESTIONS[index];
         await saveAnswer(question.id, answers[question.id]);
+        track('question_answered', { question: question.id });
         setIndex(index + 1);
       } else if (moneyWhy) {
         setPhase('analyzing');
         const [finished] = await Promise.all([completeAssessment(moneyWhy), wait(MIN_ANALYZING_MS)]);
         await clearPending();
         await queryClient.invalidateQueries({ queryKey: ['assessment', 'result'] });
+        track('assessment_completed', { seconds: Math.round((Date.now() - startedAt.current) / 1000), retake });
         setResult(finished);
         setPhase('results');
       }

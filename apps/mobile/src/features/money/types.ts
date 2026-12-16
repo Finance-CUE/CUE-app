@@ -137,6 +137,8 @@ export type NetWorth = {
   /** Null hides the line: no full previous month yet. */
   change_this_month_paise: number | null;
   accounts: Account[];
+  /** v1.4: archived accounts; any money left in them still counts above. */
+  archived_accounts?: Account[];
   /** P3 breakdown rows: personal Khata and groups apart (suggestion 10). */
   money_lent_paise?: number;
   money_borrowed_paise?: number;
@@ -174,6 +176,12 @@ export type LedgerTxn = {
   /** Khata K2: the one-person split it belongs to (an expense and a lend or borrow). */
   split_id?: string | null;
   occurred_on: string;
+  /** v1.4: the time of day it happened, when known (saved on the same day). */
+  occurred_at?: string | null;
+  /** v1.4: how it was logged (quick_add, ask, voice, receipt, split, group, ...). */
+  source?: string | null;
+  /** v1.4: 1 when saved, +1 on every change. */
+  version?: number | null;
   created_at: string;
   deleted: boolean;
 };
@@ -182,6 +190,8 @@ export type AccountDetail = {
   account: Account;
   money_in_this_month_paise: number;
   money_out_this_month_paise: number;
+  /** v1.4: anything besides the opening balance. Without, it can be deleted. */
+  has_entries?: boolean;
   /** Newest first; closing is null before the "Balance on" date. */
   months: { month: string; money_in_paise: number; money_out_paise: number; closing_paise: number | null }[];
 };
@@ -209,7 +219,11 @@ export type EntryInput = {
   occurred_on: string;
   /** More options, Recurring: the entry repeats, next on `next_on`. */
   repeat?: Repeat;
+  /** v1.4: how it was logged. The server takes quick_add when missing. */
+  source?: EntrySource;
 };
+/** Typed in Quick Add, or a form filled by Ask CUE, by voice or from a receipt. */
+export type EntrySource = 'quick_add' | 'ask' | 'voice' | 'receipt';
 export type Repeat = { frequency: RepeatFrequency; next_on: string; variable?: boolean };
 /** PATCH /money/transactions/{id}: every field is sent; the type never changes. */
 export type EntryUpdate = {
@@ -242,6 +256,8 @@ export type Account = {
   /** Goal Jars (suggestion 14): money set aside here, and what is left. */
   in_jars_paise?: number;
   free_paise?: number | null;
+  /** v1.4: where entry forms start when there is no last-used account. */
+  is_default?: boolean;
 };
 export type PaymentMethod = 'cash' | 'upi';
 

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Text, TextInput, TouchableOpacity, View } from 'react-native';
 
 import { COLORS, FONT, ROLES } from '@/features/money/palette';
@@ -38,7 +38,8 @@ export function AskSheet({
   /** Voice entry: start listening as soon as the sheet opens. */
   listen?: boolean;
   onClose: () => void;
-  onDraft: (draft: AskDraft) => void;
+  /** spoken: the question came from the microphone (logged as a voice entry). */
+  onDraft: (draft: AskDraft, spoken: boolean) => void;
 }) {
   const formatRupees = useRupees();
   const ask = useAskCue();
@@ -46,9 +47,12 @@ export function AskSheet({
   const [reply, setReply] = useState<AskReply | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const send = async (q: string) => {
+  // Whether the question on screen came from the microphone.
+  const spoken = useRef(false);
+  const send = async (q: string, viaVoice = false) => {
     const text = q.trim();
     if (!text) return;
+    spoken.current = viaVoice;
     setQuery(text);
     setError(null);
     try {
@@ -58,7 +62,7 @@ export function AskSheet({
     }
   };
 
-  const voice = useVoice((text) => void send(text));
+  const voice = useVoice((text) => void send(text, true));
 
   useEffect(() => {
     if (!visible) {
@@ -133,7 +137,7 @@ export function AskSheet({
         </View>
       ) : null}
       {reply?.draft ? (
-        <PrimaryButton label="Check and save" onPress={() => reply.draft && onDraft(reply.draft)} />
+        <PrimaryButton label="Check and save" onPress={() => reply.draft && onDraft(reply.draft, spoken.current)} />
       ) : null}
 
       {chips.length ? (

@@ -17,8 +17,9 @@ import { UpdateBalanceSheet } from '../sheets/UpdateBalanceSheet';
 import { CategoryFixSheet } from '../insights/CategoryFixSheet';
 import { useOutbox } from '../offline/outbox';
 import { receiptFor } from '../receipts/store';
-import type { Account, LedgerTxn } from '../types';
+import type { Account, EntrySource, LedgerTxn } from '../types';
 import { canDuplicate, deleteQuestion, isDeletable, isEditable, rowFor } from './model';
+import { track } from '@/features/events/tracker';
 
 type Open =
   | { name: 'quick'; kind: QuickAddChoice; account: string | null; seed: Seed | null }
@@ -98,7 +99,13 @@ export function useTxnFlows({
       setToast({
         id: `split:${split.id}:${Date.now()}`,
         text: `Split with ${split.person} saved`,
-        action: { label: 'Undo', onPress: () => void setSplitDeleted.mutateAsync({ id: split.id, deleted: true }).catch(() => undefined) },
+        action: {
+          label: 'Undo',
+          onPress: () => {
+            track('entry_undone', { type: 'split' });
+            void setSplitDeleted.mutateAsync({ id: split.id, deleted: true }).catch(() => undefined);
+          },
+        },
         ...(lowNote ? { note: { text: lowNote, action: { label: 'Update', onPress: () => openBalance(accountId) } } } : {}),
       });
       return;
@@ -107,7 +114,13 @@ export function useTxnFlows({
       setToast({
         id: `queued:${txn.client_key}:${Date.now()}`,
         text: `${savedLabel(kind)} on this phone · will sync`,
-        action: { label: 'Undo', onPress: () => useOutbox.getState().remove(txn.client_key) },
+        action: {
+          label: 'Undo',
+          onPress: () => {
+            track('entry_undone', { type: kind, queued: true });
+            useOutbox.getState().remove(txn.client_key);
+          },
+        },
       });
       return;
     }
@@ -119,7 +132,17 @@ export function useTxnFlows({
     setToast({
       id: `${txn.id}:${Date.now()}`,
       text: edited ? `${savedLabel(kind).replace('saved', 'updated')}` : savedLabel(kind),
-      ...(edited ? {} : { action: { label: 'Undo', onPress: () => void del.mutateAsync(txn.id).catch(() => undefined) } }),
+      ...(edited
+        ? {}
+        : {
+            action: {
+              label: 'Undo',
+              onPress: () => {
+                track('entry_undone', { type: kind });
+                void del.mutateAsync(txn.id).catch(() => undefined);
+              },
+            },
+          }),
       ...(lowNote ? { note: { text: lowNote, action: { label: 'Update', onPress: () => openBalance(accountId) } } } : {}),
     });
   };
@@ -139,10 +162,17 @@ export function useTxnFlows({
             return;
           }
           close();
+          track('entry_deleted', { type: txn.type });
           setToast({
             id: `${txn.id}:deleted:${Date.now()}`,
             text: 'Deleted',
-            action: { label: 'Undo', onPress: () => void restore.mutateAsync(txn.id).catch(() => undefined) },
+            action: {
+              label: 'Undo',
+              onPress: () => {
+                track('entry_undone', { type: txn.type, after: 'delete' });
+                void restore.mutateAsync(txn.id).catch(() => undefined);
+              },
+            },
           });
         },
       },
@@ -258,9 +288,9 @@ export function useTxnFlows({
   );
   /** Long-press a row: change its category, and maybe remember it for the merchant. */
   const fixCategory = (txn: LedgerTxn) => setOpen({ name: 'category', txn });
-  /** Ask CUE's filled form: Quick Add opens with it, waiting for Save. */
-  const openDraft = (txn: LedgerTxn, receiptUri?: string) =>
-    setOpen({ name: 'quick', kind: null, account: null, seed: { mode: 'draft', txn, ...(receiptUri ? { receiptUri } : {}) } });
+  /** A filled form (Ask CUE, voice or a receipt): Quick Add opens with it, waiting for Save. */
+  const openDraft = (txn: LedgerTxn, origin: EntrySource, receiptUri?: string) =>
+    setOpen({ name: 'quick', kind: null, account: null, seed: { mode: 'draft', txn, origin, ...(receiptUri ? { receiptUri } : {}) } });
   return { openQuick, openTxn, openBalance, openDraft, fixCategory, anyOpen: open !== null, elements };
 }
 

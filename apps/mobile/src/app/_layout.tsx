@@ -24,6 +24,8 @@ import { usePrivacyStore } from '@/features/money/privacy';
 import { PrivacyShield } from '@/features/money/components/PrivacyShield';
 import { FONT_ASSETS } from '@/features/theme/fonts';
 import { UpdateGate } from '@/features/updates/UpdateGate';
+import { useEventLog } from '@/features/events/hooks';
+import { ConsentGate } from '@/features/privacy/ConsentGate';
 
 const CUE_BACKGROUND = '#FAF7F2';
 // Khata on the web (S2) runs this same app at khata.cuemoney.in: no app updates
@@ -36,6 +38,8 @@ export default function RootLayout() {
   useFonts(FONT_ASSETS);
   const restore = useAuthStore((state) => state.restore);
   const hydrateAssessment = useAssessmentStore((state) => state.hydrate);
+  // v1.4: the event log (app opened, screens, sign-in).
+  useEventLog();
 
   // Rehydrate the session from the keychain once, on cold start.
   useEffect(() => {
@@ -70,6 +74,7 @@ export default function RootLayout() {
 
           <AnimatedSplashOverlay />
           {WEB ? null : <PrivacyShield />}
+          {WEB ? null : <ConsentGate />}
           {WEB ? null : <UpdateGate />}
 
           <Stack

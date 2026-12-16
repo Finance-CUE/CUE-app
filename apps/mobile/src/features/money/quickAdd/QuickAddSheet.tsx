@@ -19,7 +19,7 @@ import {
 import { learnedCategory } from '../insights/merchant';
 import { needsNameChoice } from '../k3';
 import { useRupees } from '../privacy';
-import type { Account, EntryInput, LedgerTxn, Split } from '../types';
+import type { Account, EntryInput, EntrySource, LedgerTxn, Split } from '../types';
 import { NAME_CHOICE_ERROR } from '../sheets/NameMatch';
 import { EMPTY_SPLIT, SplitFields, type SplitState } from '../sheets/SplitFields';
 import { splitErrors, splitLine, splitShares } from '../splits';
@@ -46,6 +46,7 @@ import {
   suggestIncomeCategory,
   validate,
 } from './model';
+import { track } from '@/features/events/tracker';
 
 export type QuickAddChoice = EntryKind | null;
 /** What the caller needs after a save: the entry (for Undo) and any low-balance note. */
@@ -64,7 +65,14 @@ export type Saved = {
 };
 /** edit: change an entry. duplicate: a new one like it, dated today's selection. draft: Ask CUE's
  * filled form, keeping its date; nothing is saved until Save. */
-export type Seed = { mode: 'edit' | 'duplicate' | 'draft'; txn: LedgerTxn; /** A receipt photo on this phone (never uploaded). */ receiptUri?: string };
+export type Seed = {
+  mode: 'edit' | 'duplicate' | 'draft';
+  txn: LedgerTxn;
+  /** A receipt photo on this phone (never uploaded). */
+  receiptUri?: string;
+  /** A draft's origin: Ask CUE (typed), voice or a receipt. */
+  origin?: EntrySource;
+};
 
 const TITLES: Record<EntryKind, string> = { expense: 'Expense', income: 'Income', transfer: 'Transfer' };
 const SAVE_ERROR = 'Not saved. Check your connection and try again.';
@@ -173,6 +181,8 @@ export function QuickAddSheet({
   const known = (useKhataPeople(todayISO).data?.people ?? []).map((p) => p.name);
   const open = useMemo(() => accounts.filter((a) => !a.archived), [accounts]);
 
+  // When the sheet opened: entry_saved says how long it took (v1.4 event log).
+  const openedAt = useRef(Date.now());
   // Seed the form each time the sheet opens, never while the user is typing.
   useEffect(() => {
     if (!visible) return;
@@ -198,6 +208,11 @@ export function QuickAddSheet({
     setSplit(EMPTY_SPLIT);
     setTried(false);
     setClientKey(newClientKey());
+    openedAt.current = Date.now();
+    track('log_sheet_opened', {
+      entry_point:
+        seed?.mode === 'draft' ? (seed.origin ?? 'ask') : seed ? seed.mode : presetAccountId ? 'account' : 'quick_add',
+    });
     // defaultDate and todayISO are read only when the sheet opens.
   }, [visible, initial, presetAccountId, seed]);
 
@@ -220,6 +235,17 @@ export function QuickAddSheet({
   // Split with someone (K2): a new expense only, never scheduled.
   const splitting = splitOn && kind === 'expense' && !editing;
   const future = !splitting && !editing && kind !== 'transfer' && date !== null && date > todayISO;
+  // v1.4 event log: entry_saved for a new entry (never amounts or text, only codes).
+  const savedEvent = (type: string, queued: boolean, scheduled = false) =>
+    track('entry_saved', {
+      type,
+      backdated: date !== null && date < todayISO,
+      seconds: Math.round((Date.now() - openedAt.current) / 1000),
+      had_note: note.trim().length > 0,
+      source: seed?.mode === 'draft' ? (seed.origin ?? 'ask') : 'quick_add',
+      queued,
+      scheduled,
+    });
   const nextOn = repeat ? (nextText ? parseDisplayDate(nextText) : date ? nextRepeatDate(date, repeat) : null) : null;
   const baseErrors = kind
     ? validate({ kind, amountPaise: paise, description, category, accountId, toAccountId, date }, todayISO, !editing)
@@ -284,7 +310,11 @@ export function QuickAddSheet({
           });
         },
         () => {
-          if (made) onSaved({ txn: null, kind, lowNote: split.paidByMe ? lowNote : null, accountId: accountId ?? '', edited: false, split: made });
+          if (made) {
+            track('split_saved', { method: split.method, paid_by_me: split.paidByMe });
+            savedEvent('split', false);
+            onSaved({ txn: null, kind, lowNote: split.paidByMe ? lowNote : null, accountId: accountId ?? '', edited: false, split: made });
+          }
           onClose();
         },
       );
@@ -310,6 +340,7 @@ export function QuickAddSheet({
           });
         },
         () => {
+          savedEvent(kind, false, true);
           onSaved({ txn: null, kind, lowNote: null, accountId, edited: false, scheduledFor: date });
           onClose();
         },
@@ -340,11 +371,19 @@ export function QuickAddSheet({
               ...(note.trim() ? { note: note.trim() } : {}),
               occurred_on: date,
               ...(repeat && nextOn && !transfer ? { repeat: { frequency: repeat, next_on: nextOn, variable } } : {}),
+              source: seed?.mode === 'draft' ? (seed.origin ?? 'ask') : 'quick_add',
             });
       },
       () => {
         if (saved.current) {
           const queued = Boolean((saved.current as { pending?: boolean }).pending);
+          if (editing) {
+            track('entry_edited', { type: kind, backdated: date < todayISO });
+            const after = transfer ? null : category;
+            if (editing.category !== after) track('category_changed', { from: editing.category, to: after });
+          } else {
+            savedEvent(kind, queued);
+          }
           onSaved({ txn: saved.current, kind, lowNote: queued ? null : lowNote, accountId, edited: Boolean(editing), queued });
           if (receiptUri && !queued) void rememberReceipt(saved.current.id, receiptUri);
         }

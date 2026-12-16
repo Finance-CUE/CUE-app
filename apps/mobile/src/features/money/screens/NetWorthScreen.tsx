@@ -12,7 +12,7 @@ import { toISODate } from '../dates';
 import { usePrivacyStore, useRupees } from '../privacy';
 import { useGroups, useNetWorth, useNetWorthHistory, usePosition, useToday } from '../hooks';
 import { Sheet } from '../sheets/Sheet';
-import { breakdown, changeLine, netWorthSentence } from '../today/model';
+import { accountAmount, breakdown, changeLine, netWorthSentence } from '../today/model';
 import { CardError, Eyebrow, Skeleton, TodayCard } from '../today/parts';
 import type { Account } from '../types';
 
@@ -45,7 +45,9 @@ function NetWorthBody() {
   const note = history.data ? historyNote(history.data, days, todayISO) : null;
   const change = nw ? changeLine(nw.change_this_month_paise, formatRupees) : null;
   const groups = useGroups();
-  const table = nw ? breakdown(nw, nw.accounts, (groups.data?.groups.length ?? 0) > 0) : null;
+  // Archived accounts' money still counts (v1.4), so the rows add up to the total.
+  const archived = nw?.archived_accounts ?? [];
+  const table = nw ? breakdown(nw, [...nw.accounts, ...archived], (groups.data?.groups.length ?? 0) > 0) : null;
   // "Tap opens" (spec 4.3): Khata for money lent or borrowed; the account
   // itself when there is exactly one of that kind. Other rows don't respond yet.
   const only = (pick: (a: Account) => boolean) => {
@@ -163,6 +165,21 @@ function NetWorthBody() {
                   Moving money between your own accounts, or into and out of Goal Jars, doesn't change net worth. Investments will be added later.
                 </Text>
               </View>
+              {archived.length > 0 ? (
+                <TodayCard title={<Eyebrow>ARCHIVED</Eyebrow>}>
+                  {archived.map((a) => (
+                    <Line
+                      key={a.id}
+                      label={a.name}
+                      amount={accountAmount(a, formatRupees)}
+                      onPress={() => router.push(`/account/${a.id}`)}
+                    />
+                  ))}
+                  <Text style={{ fontFamily: FONT.regular, fontSize: 12, color: COLORS.muted }}>
+                    Hidden from your accounts and pickers. Any money left in them still counts above.
+                  </Text>
+                </TodayCard>
+              ) : null}
             </>
           )}
 
