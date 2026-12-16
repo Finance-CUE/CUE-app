@@ -69,6 +69,9 @@ def test_every_ledger_route_requires_a_token():
             c.post(f"{BASE}/accounts", params=Q, json={}),
             c.patch(f"{BASE}/accounts/{some}", params=Q, json={}),
             c.post(f"{BASE}/accounts/{some}/archive", params=Q),
+            c.post(f"{BASE}/accounts/{some}/unarchive"),
+            c.post(f"{BASE}/accounts/{some}/default"),
+            c.delete(f"{BASE}/accounts/{some}"),
             c.post(f"{BASE}/accounts/{some}/adjust", params=Q, json={}),
             c.get(f"{BASE}/transactions", params={"start": TODAY, "end": TODAY}),
             c.post(f"{BASE}/transactions", json={}),
@@ -137,13 +140,90 @@ def test_accounts_sort_largest_first_cash_last_cards_after(repo):
     assert names == ["HDFC", "SBI", "Cash", "Card"]
 
 
-def test_archive_only_at_zero(repo):
+def test_archive_with_money_keeps_it_in_net_worth(repo):
+    """v1.4 ACCT-01: archiving no longer needs a zero balance."""
     c = client(repo)
     full = add_account(c, name="Full")
-    empty = add_account(c, name="Empty", opening=0)
-    assert c.post(f"{BASE}/accounts/{full['id']}/archive", params=Q).status_code == 409
-    assert c.post(f"{BASE}/accounts/{empty['id']}/archive", params=Q).status_code == 204
-    assert [a["name"] for a in c.get(f"{BASE}/accounts", params=Q).json()] == ["Full"]
+    add_account(c, name="Other", opening=0)
+    assert c.post(f"{BASE}/accounts/{full['id']}/archive", params=Q).status_code == 204
+    assert [a["name"] for a in c.get(f"{BASE}/accounts", params=Q).json()] == ["Other"]
+    nw = c.get(f"{BASE}/net-worth", params=Q).json()
+    assert nw["net_worth_paise"] == 50_000_00
+    assert [a["name"] for a in nw["accounts"]] == ["Other"]
+    assert [(a["name"], a["archived"], a["balance_paise"]) for a in nw["archived_accounts"]] == [
+        ("Full", True, 50_000_00)
+    ]
+    assert entry(c, full["id"]).status_code == 422  # gone from the pickers
+
+
+def test_unarchive_brings_it_back_unless_the_name_is_taken(repo):
+    c = client(repo)
+    old = add_account(c, name="SBI")
+    assert c.post(f"{BASE}/accounts/{old['id']}/archive", params=Q).status_code == 204
+    again = add_account(c, name="sbi", opening=0)
+    assert c.post(f"{BASE}/accounts/{old['id']}/unarchive").status_code == 409
+    c.post(f"{BASE}/accounts/{again['id']}/archive", params=Q)
+    assert c.post(f"{BASE}/accounts/{old['id']}/unarchive").status_code == 204
+    assert [a["id"] for a in c.get(f"{BASE}/accounts", params=Q).json()] == [old["id"]]
+    assert c.post(f"{BASE}/accounts/{old['id']}/unarchive").status_code == 404
+
+
+def test_at_most_ten_open_accounts(repo):
+    c = client(repo)
+    made = [add_account(c, name=f"A{i}", opening=0) for i in range(10)]
+    body = {"client_key": key(), "name": "Eleventh", "kind": "cash", "opening_paise": 0,
+            "balance_on": TODAY}  # fmt: skip
+    r = c.post(f"{BASE}/accounts", params=Q, json=body)
+    assert r.status_code == 409 and "up to 10 accounts" in r.json()["detail"]
+    c.post(f"{BASE}/accounts/{made[0]['id']}/archive", params=Q)
+    assert c.post(f"{BASE}/accounts", params=Q, json=body).status_code == 201
+    # A retry of a saved add is not a new account.
+    assert c.post(f"{BASE}/accounts", params=Q, json=body).status_code == 201
+    assert c.post(f"{BASE}/accounts/{made[0]['id']}/unarchive").status_code == 409
+
+
+def test_default_account_comes_first_and_moves(repo):
+    other = add_account(client(repo, USER_B), name="Theirs")
+    c = client(repo)
+    big = add_account(c, name="Big", opening=90_000_00)
+    small = add_account(c, name="Small", opening=10_00)
+    assert c.post(f"{BASE}/accounts/{small['id']}/default").status_code == 204
+    listed = c.get(f"{BASE}/accounts", params=Q).json()
+    assert [(a["name"], a["is_default"]) for a in listed] == [("Small", True), ("Big", False)]
+    assert c.post(f"{BASE}/accounts/{big['id']}/default").status_code == 204
+    listed = c.get(f"{BASE}/accounts", params=Q).json()
+    assert [(a["name"], a["is_default"]) for a in listed] == [("Big", True), ("Small", False)]
+    c.post(f"{BASE}/accounts/{big['id']}/archive", params=Q)
+    assert c.post(f"{BASE}/accounts/{big['id']}/default").status_code == 404
+    assert not any(a["is_default"] for a in c.get(f"{BASE}/accounts", params=Q).json())
+    assert c.post(f"{BASE}/accounts/{other['id']}/default").status_code == 404
+
+
+def test_delete_only_an_empty_account(repo):
+    c = client(repo)
+    empty = add_account(c, name="Empty")
+    used = add_account(c, name="Used")
+    assert entry(c, used["id"]).status_code == 201
+    detail = lambda a: c.get(f"{BASE}/accounts/{a['id']}", params=Q).json()  # noqa: E731
+    assert detail(used)["has_entries"] and not detail(empty)["has_entries"]
+    r = c.delete(f"{BASE}/accounts/{used['id']}")
+    assert r.status_code == 409 and "only be archived" in r.json()["detail"]
+    assert c.delete(f"{BASE}/accounts/{empty['id']}").status_code == 204
+    assert c.delete(f"{BASE}/accounts/{empty['id']}").status_code == 404
+    assert [a["name"] for a in c.get(f"{BASE}/accounts", params=Q).json()] == ["Used"]
+    assert all(t["account_id"] != empty["id"] for t in repo.txns)
+
+
+def test_delete_after_undoable_delete_and_in_use(repo):
+    c = client(repo)
+    acct = add_account(c, name="Once")
+    txn = entry(c, acct["id"]).json()
+    c.delete(f"{BASE}/transactions/{txn['id']}")
+    assert c.delete(f"{BASE}/accounts/{acct['id']}").status_code == 204
+    jarred = add_account(c, name="Jar home")
+    repo.jars.append({"id": key(), "user_id": USER_A, "account_id": jarred["id"], "status": "active"})
+    r = c.delete(f"{BASE}/accounts/{jarred['id']}")
+    assert r.status_code == 409 and "Move it to another account" in r.json()["detail"]
 
 
 def test_edit_account_details(repo):
@@ -364,3 +444,26 @@ def test_position_on_a_past_day(repo):
     after = c.get(f"{BASE}/position", params={"on": "2026-11-14"}).json()
     assert before["net_worth_paise"] == 50_000_00
     assert after["net_worth_paise"] == 49_100_00
+
+
+# v1.4 DATA-02: how an entry was logged ----------------------------------------------
+
+
+def test_entry_source_defaults_to_quick_add_and_keeps_what_the_app_sends(repo):
+    c = client(repo)
+    acc = add_account(c)["id"]
+    plain = entry(c, acc)
+    assert plain.status_code == 201, plain.text
+    assert plain.json()["source"] == "quick_add"
+    assert plain.json()["version"] == 1
+    for source in ("ask", "voice", "receipt"):
+        r = entry(c, acc, source=source)
+        assert r.status_code == 201, r.text
+        assert r.json()["source"] == source
+
+
+def test_entry_source_rejects_values_only_the_server_sets(repo):
+    c = client(repo)
+    acc = add_account(c)["id"]
+    for source in ("split", "migration", "anything"):
+        assert entry(c, acc, source=source).status_code == 422

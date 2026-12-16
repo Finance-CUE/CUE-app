@@ -13,7 +13,6 @@ from app.features.money.ledger import (
     Account,
     Txn,
     account_balances_on,
-    can_archive,
     change_this_month,
     counts_as_expense,
     counts_as_income,
@@ -310,8 +309,3 @@ def test_account_months_newest_first_with_closing_balances():
 def test_reconcile_saves_the_difference_as_the_adjustment():
     assert reconcile_delta(calculated_paise=50_000_00, actual_paise=48_800_00) == -1_200_00
     assert reconcile_delta(50_000_00, 50_000_00) == 0
-
-
-def test_archive_only_at_zero():
-    assert can_archive(0)
-    assert not can_archive(1_00) and not can_archive(-1_00) and not can_archive(None)

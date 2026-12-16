@@ -1,7 +1,7 @@
 """Khata People (Khata spec K1): one balance per person across personal Khata
 and every group, with where it comes from and the open entries behind it."""
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Query, Request, Response, status
@@ -10,7 +10,11 @@ from app.features.assessment.router import UserId
 from app.features.auth.router import limiter
 from app.features.money.ledger_repository import to_ledger_txn
 from app.features.money.ledger_router import Repo, Today, _fail
+from app.features.money import ranges
 from app.features.money.ledger_schemas import (
+    KhataRangeGroupOut,
+    KhataRangeOut,
+    KhataRangePersonOut,
     HistoryItemOut,
     ReminderIn,
     KhataPeopleOut,
@@ -76,6 +80,70 @@ def _people_out(rows: list[dict], data: PeopleData, today: date):
         )  # fmt: skip
 
     return everyone, people
+
+
+# v1.4 DATA-04: what happened with people in a range, by ledger type.
+_RANGE_TOTALS = {
+    "lend": "lent", "repayment_received": "paid_back", "borrow": "borrowed", "repayment_made": "you_paid",
+}  # fmt: skip
+
+
+@router.get("/range-summary")
+@limiter.limit("120/minute")
+async def khata_range(
+    request: Request,
+    today: Today,
+    user_id: UserId,
+    repo: Repo,
+    range: ranges.RangeKind = "this_month",  # noqa: A002 - the API's word
+    start: Annotated[date | None, Query()] = None,
+    end: Annotated[date | None, Query()] = None,
+) -> KhataRangeOut:
+    """Khata's period view (v1.4 DATA-04, tech spec R3): money lent and split, paid
+    back and still open; the people and groups with activity in the range.
+    "Open now" is today's balance, so it still matches Net worth."""
+    try:
+        r = ranges.resolve(range, today, start, end)
+    except ranges.RangeError as exc:
+        raise _fail(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+    rows = await repo.list_transactions(user_id)
+    data = await load_people_data(repo, user_id)
+    txns = [to_ledger_txn(row) for row in rows]
+
+    totals = dict.fromkeys(_RANGE_TOTALS.values(), 0)
+    for t in txns:
+        if r.start <= t.occurred_on <= r.end and t.type in _RANGE_TOTALS:
+            totals[_RANGE_TOTALS[t.type]] += t.amount_paise
+
+    now = {p.key: p for p in data.people(txns, today)}
+    at_end = {p.key: p.net_paise for p in data.people(txns, r.end)}
+    before = {p.key: p.net_paise for p in data.people(txns, r.start - timedelta(days=1))}
+    people = [
+        KhataRangePersonOut(
+            name=now[k].name if k in now else k,
+            change_paise=at_end.get(k, 0) - before.get(k, 0),
+            balance_now_paise=now[k].net_paise if k in now else 0,
+        )
+        for k in sorted(set(at_end) | set(before), key=lambda k: -abs(at_end.get(k, 0) - before.get(k, 0)))
+        if at_end.get(k, 0) != before.get(k, 0)
+    ]
+
+    groups = []
+    for gid, g in data.groups.items():
+        dated = [
+            x for x in (*data.expenses, *data.settlements)
+            if x["group_id"] == gid and r.start <= date.fromisoformat(str(x["occurred_on"])[:10]) <= r.end
+        ]  # fmt: skip
+        if dated:
+            groups.append(KhataRangeGroupOut(id=gid, name=g["name"], entries=len(dated)))
+
+    s = split(list(now.values()))
+    return KhataRangeOut(
+        start=r.start, end=r.end,
+        lent_and_split_paise=totals["lent"], paid_back_paise=totals["paid_back"], owed_open_now_paise=s.owed_paise,
+        borrowed_paise=totals["borrowed"], you_paid_paise=totals["you_paid"], owe_open_now_paise=s.owe_paise,
+        people=people, groups=groups,
+    )  # fmt: skip
 
 
 @router.get("/people")

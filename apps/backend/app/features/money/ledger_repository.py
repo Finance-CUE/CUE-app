@@ -145,10 +145,45 @@ class LedgerRepository(MoneyRepository):
                 "archived_at": "is.null",
                 "select": "id",
             },
-            json={"archived_at": datetime.now(UTC).isoformat()},
+            # An archived account is never the default (v1.4 ACCT-01).
+            json={"archived_at": datetime.now(UTC).isoformat(), "is_default": False},
             prefer=_REP,
         )
         return bool(rows)
+
+    async def unarchive_account(self, user_id: str, account_id: str) -> bool:
+        """Raises MoneyConflictError when an open account has its name now."""
+        rows = await self._request(
+            "PATCH",
+            "accounts",
+            params={
+                "id": f"eq.{_uid(account_id)}",
+                "user_id": f"eq.{_uid(user_id)}",
+                "archived_at": "not.is.null",
+                "select": "id",
+            },
+            json={"archived_at": None},
+            prefer=_REP,
+        )
+        return bool(rows)
+
+    async def set_default_account(self, user_id: str, account_id: str) -> bool:
+        """False when the account is gone or archived (sql/024)."""
+        result = await self._request(
+            "POST",
+            "rpc/set_default_account",
+            json={"p_user": _uid(user_id), "p_id": _uid(account_id)},
+        )
+        return result is True
+
+    async def delete_empty_account(self, user_id: str, account_id: str) -> str:
+        """'deleted', 'has_entries', 'in_use' or 'not_found' (sql/024)."""
+        result = await self._request(
+            "POST",
+            "rpc/delete_empty_account",
+            json={"p_user": _uid(user_id), "p_id": _uid(account_id)},
+        )
+        return str(result)
 
     # Transactions --------------------------------------------------------------
 

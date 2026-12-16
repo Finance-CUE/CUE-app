@@ -302,8 +302,3 @@ def change_this_month(accounts: list[Account], txns: list[Txn], today: date) -> 
 def reconcile_delta(calculated_paise: int, actual_paise: int) -> int:
     """The adjustment that makes CUE's balance match the bank's. Zero means none is saved."""
     return actual_paise - calculated_paise
-
-
-def can_archive(balance_paise: int | None) -> bool:
-    """Only at ₹0, so money never vanishes from net worth (suggestion 15)."""
-    return balance_paise == 0

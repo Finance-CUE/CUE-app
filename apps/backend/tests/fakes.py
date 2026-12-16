@@ -88,8 +88,48 @@ class FakeLedger:
         for a in self.accounts:
             if a["id"] == account_id and a["user_id"] == user_id and a["archived_at"] is None:
                 a["archived_at"] = now()
+                a["is_default"] = False
                 return True
         return False
+
+    async def unarchive_account(self, user_id, account_id):
+        for a in self.accounts:
+            if a["id"] == account_id and a["user_id"] == user_id and a["archived_at"] is not None:
+                if any(
+                    b["user_id"] == user_id and b["archived_at"] is None
+                    and b["name"].lower() == a["name"].lower()
+                    for b in self.accounts
+                ):  # fmt: skip
+                    raise MoneyConflictError("name")
+                a["archived_at"] = None
+                return True
+        return False
+
+    async def set_default_account(self, user_id, account_id):
+        mine = [a for a in self.accounts if a["user_id"] == user_id]
+        if not any(a["id"] == account_id and a["archived_at"] is None for a in mine):
+            return False
+        for a in mine:
+            a["is_default"] = a["id"] == account_id
+        return True
+
+    async def delete_empty_account(self, user_id, account_id):
+        """Like sql/024: subscriptions and jars count as in use."""
+        if not any(a["id"] == account_id and a["user_id"] == user_id for a in self.accounts):
+            return "not_found"
+        uses = [
+            t for t in self.txns
+            if t["user_id"] == user_id and account_id in (t.get("account_id"), t.get("to_account_id"))
+        ]  # fmt: skip
+        if any(t["type"] != "opening" and not t.get("deleted_at") for t in uses):
+            return "has_entries"
+        if any(i.get("account_id") == account_id for i in self.items) or any(
+            j.get("account_id") == account_id for j in self.jars
+        ):
+            return "in_use"
+        self.txns = [t for t in self.txns if t not in uses]
+        self.accounts = [a for a in self.accounts if a["id"] != account_id]
+        return "deleted"
 
     # Transactions --------------------------------------------------------------
 
@@ -120,7 +160,7 @@ class FakeLedger:
             "id": key(), "user_id": user_id, "client_key": key(), "account_id": None,
             "to_account_id": None, "category": None, "description": None, "note": None,
             "reason": None, "khata_entry_id": None, "refund_of": None, "source": "app",
-            "schedule_id": None,
+            "schedule_id": None, "occurred_at": None, "version": 1,
             "deleted_at": None, "created_at": stamp, "updated_at": stamp, **body,
         }  # fmt: skip
         self.txns.append(row)

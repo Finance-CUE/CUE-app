@@ -8,11 +8,11 @@ the app only displays it.
 from datetime import date, timedelta
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, HTTPException, Query, Request, status
 
 from app.features.assessment.router import UserId
 from app.features.auth.router import limiter
-from app.features.money import flows, ledger, schedule
+from app.features.money import flows, ledger, ranges, schedule
 from app.features.money import jars as jars_logic
 from app.features.money.ledger_repository import to_jar_move, to_ledger_account, to_schedule_item
 from app.features.money.ledger_router import Repo, Today, _load
@@ -25,6 +25,10 @@ from app.features.money.ledger_schemas import (
     MonthOut,
     MonthPointOut,
     NetWorthHistoryOut,
+    RangeCompareOut,
+    RangeDuesOut,
+    RangeFiguresOut,
+    RangeSummaryOut,
 )
 from app.features.money.schemas import MAX_DATE, MIN_DATE
 from app.features.money.schedule_router import load_schedule
@@ -104,6 +108,74 @@ async def this_month(request: Request, today: Today, user_id: UserId, repo: Repo
         left_to_spend=_left_to_spend(
             items, answers, free, today, any(r.get("archived_at") is None for r in rows)
         ),
+    )
+
+
+def _figures_out(f: ranges.Figures, start: date, end: date) -> RangeFiguresOut:
+    return RangeFiguresOut(
+        start=start, end=end,
+        income_paise=f.income, salary_paise=f.salary, other_income_paise=f.other_income,
+        expenses_paise=f.expenses, savings_paise=f.savings, savings_rate=f.rate,
+    )  # fmt: skip
+
+
+@router.get("/range-summary")
+@limiter.limit("120/minute")
+async def range_summary(
+    request: Request,
+    today: Today,
+    user_id: UserId,
+    repo: Repo,
+    range: ranges.RangeKind = "this_month",  # noqa: A002 - the API's word
+    start: Annotated[date | None, Query(ge=MIN_DATE, le=MAX_DATE)] = None,
+    end: Annotated[date | None, Query(ge=MIN_DATE, le=MAX_DATE)] = None,
+    compare: bool = True,
+) -> RangeSummaryOut:
+    """The Today tiles for any range (v1.4 DATA-04): the same figures as This month,
+    from the same functions, plus the period it is compared with."""
+    try:
+        r = ranges.resolve(range, today, start, end)
+    except ranges.RangeError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+    _, txns = await _load(repo, user_id)
+    now = ranges.figures(txns, r.start, r.end)
+    per, avg = ranges.average(now.expenses, r.days)
+
+    sched_rows, answers = await load_schedule(repo, user_id)
+    items = [to_schedule_item(row) for row in sched_rows]
+    if r.end >= today:
+        upcoming = [
+            o
+            for o in schedule.occurrences(items, answers, today, flows.month_end(today.replace(day=1)))
+            if o.status == "due" and schedule.is_payment(o.item)
+        ]
+        dues = RangeDuesOut(kind="upcoming", count=len(upcoming), paise=sum(o.item.amount_paise for o in upcoming))
+    else:
+        paid = ranges.dues_paid(items, answers, {t.id: t for t in txns}, r.start, r.end)
+        dues = RangeDuesOut(kind="paid", count=paid.count, paise=paid.paise, on_time=paid.on_time)
+
+    history = flows.history_start(txns)
+    before: RangeCompareOut | None = None
+    if compare and history is not None and r.compare_start >= history:
+        old = ranges.figures(txns, r.compare_start, r.compare_end)
+        before = RangeCompareOut(
+            **_figures_out(old, r.compare_start, r.compare_end).model_dump(),
+            income_change_pct=ranges.percent_change(now.income, old.income),
+            expenses_change_pct=ranges.percent_change(now.expenses, old.expenses),
+            savings_rate_change_points=(
+                now.rate - old.rate if now.rate is not None and old.rate is not None else None
+            ),
+        )
+    return RangeSummaryOut(
+        range=r.kind,
+        days=r.days,
+        current=_figures_out(now, r.start, r.end),
+        average_per=per,
+        average_paise=avg,
+        categories=[CategoryOut(category=c, paise=p) for c, p in now.categories.items()],
+        dues=dues,
+        history_starts_on=history if history is not None and r.start < history else None,
+        compare=before,
     )
 
 

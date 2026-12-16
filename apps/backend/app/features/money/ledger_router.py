@@ -43,6 +43,7 @@ from app.features.money.schemas import MAX_DATE, MIN_DATE
 router = APIRouter(prefix="/money", tags=["ledger"])
 
 MAX_HISTORY_DAYS = 366  # inclusive days per page of transaction history
+MAX_OPEN_ACCOUNTS = 10  # v1.4 ACCT-01; archived ones don't count
 EDITABLE: frozenset[str] = frozenset(EntryType.__args__)
 # Adjustments can be undone too; openings and Khata rows cannot be deleted here.
 DELETABLE: frozenset[str] = EDITABLE | {"adjustment"}
@@ -84,6 +85,7 @@ def _account_out(row: dict, balance: int | None, jars: dict[str, int] | None = N
         created_at=row["created_at"],
         in_jars_paise=in_jars,
         free_paise=jars_logic.free_balance(balance, in_jars),
+        is_default=bool(row.get("is_default")) and row.get("archived_at") is None,
     )
 
 
@@ -93,10 +95,13 @@ async def _jar_money(repo: LedgerRepository, user_id: str) -> dict[str, int]:
 
 
 def _sorted_accounts(accounts: list[AccountOut]) -> list[AccountOut]:
-    """Section 4.5: largest balance first with cash last; cards and loans after."""
+    """Section 4.5: the default account first (v1.4), then largest balance first
+    with cash last; cards and loans after."""
     return sorted(
         accounts,
-        key=lambda a: (a.kind == "credit_card", a.kind == "cash", -(a.balance_paise or 0), a.name),
+        key=lambda a: (
+            not a.is_default, a.kind == "credit_card", a.kind == "cash", -(a.balance_paise or 0), a.name
+        ),
     )
 
 
@@ -217,6 +222,13 @@ async def add_account(
     """The opening balance is saved as an opening transaction, which is not income."""
     if payload.balance_on > today:
         raise _fail(status.HTTP_422_UNPROCESSABLE_CONTENT, "The balance date can't be in the future.")
+    existing = await repo.list_accounts(user_id)
+    retry = await repo.get_by_client_key(user_id, str(payload.client_key))
+    if retry is None and sum(r.get("archived_at") is None for r in existing) >= MAX_OPEN_ACCOUNTS:
+        raise _fail(
+            status.HTTP_409_CONFLICT,
+            f"You can have up to {MAX_OPEN_ACCOUNTS} accounts. Archive one you no longer use.",
+        )
     opening = -payload.opening_paise if payload.kind == "credit_card" else payload.opening_paise
     try:
         row = await repo.create_account(user_id, payload, opening)
@@ -247,6 +259,9 @@ async def account_detail(
         ),
         money_in_this_month_paise=months[0].money_in,
         money_out_this_month_paise=months[0].money_out,
+        has_entries=any(
+            t.type != "opening" and account.id in (t.account_id, t.to_account_id) for t in txns
+        ),
         months=[
             AccountMonthOut(
                 month=m.month,
@@ -287,17 +302,12 @@ async def edit_account(
 async def archive_account(
     request: Request, account_id: EntityId, today: Today, user_id: UserId, repo: Repo
 ) -> Response:
-    """Only at ₹0, so money never vanishes from net worth (suggestion 15)."""
-    rows, txns = await _load(repo, user_id)
+    """Hidden from the pickers; any money left in it still counts in net worth
+    (v1.4 ACCT-01, replacing the old "only at ₹0" rule). Not while a Goal Jar uses it."""
+    rows = await repo.list_accounts(user_id)
     row = next((r for r in rows if r["id"] == str(account_id) and r.get("archived_at") is None), None)
     if row is None:
         raise _fail(status.HTTP_404_NOT_FOUND, "This account no longer exists. Pull down to refresh.")
-    balance = ledger.account_balances_on([to_ledger_account(row)], txns, today).get(row["id"])
-    if not ledger.can_archive(balance):
-        raise _fail(
-            status.HTTP_409_CONFLICT,
-            "Move the balance to another account first. Only an account at ₹0 can be archived.",
-        )
     if (await _jar_money(repo, user_id)).get(row["id"], 0) != 0 or any(
         j["account_id"] == row["id"] and j["status"] != "archived" for j in await repo.list_jars(user_id)
     ):
@@ -307,6 +317,64 @@ async def archive_account(
         )
     if not await repo.archive_account(user_id, str(account_id)):
         raise _fail(status.HTTP_404_NOT_FOUND, "This account no longer exists. Pull down to refresh.")
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/accounts/{account_id}/unarchive", status_code=status.HTTP_204_NO_CONTENT)
+@limiter.limit("60/minute")
+async def unarchive_account(
+    request: Request, account_id: EntityId, user_id: UserId, repo: Repo
+) -> Response:
+    """Bring an archived account back to the pickers (v1.4 ACCT-01)."""
+    rows = await repo.list_accounts(user_id)
+    if sum(r.get("archived_at") is None for r in rows) >= MAX_OPEN_ACCOUNTS:
+        raise _fail(
+            status.HTTP_409_CONFLICT,
+            f"You can have up to {MAX_OPEN_ACCOUNTS} accounts. Archive one you no longer use.",
+        )
+    try:
+        found = await repo.unarchive_account(user_id, str(account_id))
+    except MoneyConflictError:
+        raise _fail(
+            status.HTTP_409_CONFLICT,
+            "You already have an account with that name. Rename that one first.",
+        ) from None
+    if not found:
+        raise _fail(status.HTTP_404_NOT_FOUND, "This account no longer exists. Pull down to refresh.")
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/accounts/{account_id}/default", status_code=status.HTTP_204_NO_CONTENT)
+@limiter.limit("60/minute")
+async def make_default_account(
+    request: Request, account_id: EntityId, user_id: UserId, repo: Repo
+) -> Response:
+    """The account entry forms start on when there is no last-used one (v1.4 ACCT-01)."""
+    if not await repo.set_default_account(user_id, str(account_id)):
+        raise _fail(status.HTTP_404_NOT_FOUND, "This account no longer exists. Pull down to refresh.")
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+_DELETE_REFUSED = {
+    "has_entries": "This account has entries, so it can only be archived. Its history stays.",
+    "in_use": (
+        "A scheduled payment, Goal Jar or split uses this account. "
+        "Move it to another account first, or archive this one."
+    ),
+}
+
+
+@router.delete("/accounts/{account_id}", status_code=status.HTTP_204_NO_CONTENT)
+@limiter.limit("60/minute")
+async def delete_account(
+    request: Request, account_id: EntityId, user_id: UserId, repo: Repo
+) -> Response:
+    """Only an account with nothing but its opening balance (v1.4 ACCT-01)."""
+    result = await repo.delete_empty_account(user_id, str(account_id))
+    if result == "not_found":
+        raise _fail(status.HTTP_404_NOT_FOUND, "This account no longer exists. Pull down to refresh.")
+    if result in _DELETE_REFUSED:
+        raise _fail(status.HTTP_409_CONFLICT, _DELETE_REFUSED[result])
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -489,6 +557,10 @@ async def net_worth(request: Request, today: Today, user_id: UserId, repo: Repo)
         change_this_month_paise=ledger.change_this_month(accounts, txns, today),
         accounts=_sorted_accounts(
             [_account_out(r, balances.get(r["id"]), jars) for r in rows if r.get("archived_at") is None]
+        ),
+        archived_accounts=sorted(
+            (_account_out(r, balances.get(r["id"]), jars) for r in rows if r.get("archived_at")),
+            key=lambda a: a.name.casefold(),
         ),
     )
 

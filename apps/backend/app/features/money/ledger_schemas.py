@@ -135,10 +135,16 @@ class RepeatFields(_StrictRequest):
     variable: StrictBool = False
 
 
+# How an entry was logged (v1.4 DATA-02): typed in Quick Add, or a form filled
+# by Ask CUE, by voice or from a receipt and then saved.
+EntrySource = Literal["quick_add", "ask", "voice", "receipt"]
+
+
 class EntryCreate(EntryFields):
     client_key: _ClientKey
     type: EntryType
     repeat: RepeatFields | None = None
+    source: EntrySource = "quick_add"
 
     @model_validator(mode="after")
     def _valid_for_type(self):
@@ -221,6 +227,8 @@ class AccountOut(BaseModel):
     # Goal Jars (suggestion 14): money set aside here, and the balance that is left.
     in_jars_paise: int = 0
     free_paise: int | None = None
+    # v1.4 ACCT-01: where entry forms start when there is no last-used account.
+    is_default: bool = False
 
 
 class TransactionOut(BaseModel):
@@ -246,6 +254,11 @@ class TransactionOut(BaseModel):
     # Khata K2: the one-person split this row belongs to.
     split_id: str | None = None
     occurred_on: date
+    # v1.4 DATA-02: the time of day it happened, when known (entries dated the
+    # day they were saved), how it was logged, and how many times it changed.
+    occurred_at: datetime | None = None
+    source: str | None = None
+    version: int | None = None
     created_at: datetime
     updated_at: datetime
     deleted: bool = False
@@ -286,12 +299,16 @@ class AccountDetailOut(BaseModel):
     money_in_this_month_paise: int
     money_out_this_month_paise: int
     months: list[AccountMonthOut]
+    # v1.4 ACCT-01: anything besides the opening balance; without, it can be deleted.
+    has_entries: bool = True
 
 
 class NetWorthOut(PositionOut):
     # None hides the line: no full previous month yet (suggestion 27).
     change_this_month_paise: int | None
     accounts: list[AccountOut]
+    # v1.4 ACCT-01: archived accounts; any money in them still counts above.
+    archived_accounts: list[AccountOut] = []
 
 
 class ScheduleOut(BaseModel):
@@ -361,6 +378,83 @@ class MonthOut(BaseModel):
     categories: list[CategoryOut]
     # None hides the line: no salary date yet.
     left_to_spend: LeftToSpendOut | None
+
+
+class RangeFiguresOut(BaseModel):
+    """Income, spending and savings over one period (v1.4 tile time ranges)."""
+
+    start: date
+    end: date
+    income_paise: int
+    salary_paise: int
+    other_income_paise: int
+    expenses_paise: int
+    savings_paise: int
+    # None ("—") when there is no income.
+    savings_rate: int | None
+
+
+class RangeCompareOut(RangeFiguresOut):
+    """The period before, and the change; percentages only from ₹500 up."""
+
+    income_change_pct: int | None
+    expenses_change_pct: int | None
+    # Savings rate compared in points, not percent.
+    savings_rate_change_points: int | None
+
+
+class RangeDuesOut(BaseModel):
+    """The fourth tile: upcoming dues when the range ends today, else dues paid in it."""
+
+    kind: Literal["upcoming", "paid"]
+    count: int
+    paise: int
+    # Dues paid only: how many were paid on or before their due date.
+    on_time: int | None = None
+
+
+class RangeSummaryOut(BaseModel):
+    """GET /money/range-summary (v1.4 DATA-04): the Today tiles for any range."""
+
+    range: Literal["this_month", "last_month", "last_3_months", "this_year", "this_fy", "custom"]
+    days: int
+    current: RangeFiguresOut
+    average_per: Literal["day", "month"]
+    average_paise: int
+    categories: list[CategoryOut]
+    dues: RangeDuesOut
+    # The first day with data, when the range starts before it ("History starts 14 Sep").
+    history_starts_on: date | None
+    # None when there is too little history to compare.
+    compare: RangeCompareOut | None
+
+
+class KhataRangePersonOut(BaseModel):
+    name: str
+    # How much the balance moved in the range (+ = they owe you more).
+    change_paise: int
+    balance_now_paise: int
+
+
+class KhataRangeGroupOut(BaseModel):
+    id: str
+    name: str
+    entries: int
+
+
+class KhataRangeOut(BaseModel):
+    """GET /money/khata/range-summary (v1.4 DATA-04): Khata's period view."""
+
+    start: date
+    end: date
+    lent_and_split_paise: int
+    paid_back_paise: int
+    owed_open_now_paise: int
+    borrowed_paise: int
+    you_paid_paise: int
+    owe_open_now_paise: int
+    people: list[KhataRangePersonOut]
+    groups: list[KhataRangeGroupOut]
 
 
 class MonthPointOut(BaseModel):
