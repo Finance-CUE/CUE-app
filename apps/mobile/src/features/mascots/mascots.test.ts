@@ -11,6 +11,8 @@ test('every archetype has both mascot drawings and an animal', () => {
       assert.ok(xml?.startsWith('<svg'), `${slug} ${variant}`);
       // Nothing react-native-svg can't draw.
       assert.ok(!/style=|<filter|<style/.test(xml!), `${slug} ${variant} has styles or filters`);
+      // A nested <svg> is drawn in the wrong place on Android: one root only.
+      assert.equal(xml!.match(/<svg/g)?.length, 1, `${slug} ${variant} nests an <svg>`);
     }
     assert.ok(MASCOT_ANIMALS[slug], slug);
   }
