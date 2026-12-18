@@ -4,6 +4,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { bandLabel, barPercent, DIMENSIONS, guideFor } from '@/features/assessment/archetypeGuide';
 import { COLORS, HEADING_FONT } from '@/features/assessment/theme';
 import type { ArchetypeCard, AssessmentResult } from '@/features/assessment/types';
+import { Mascot } from '@/features/mascots/Mascot';
 import { buildTheme } from '@/features/theme/archetypeTheme';
 
 function TraitCard({ title, items, dot }: { title: string; items: string[]; dot: string }) {
@@ -35,8 +36,13 @@ function MixCard({ rank, card }: { rank: string; card: ArchetypeCard }) {
   const guide = guideFor(card.slug);
   return (
     <View style={[styles.mix, { borderLeftColor: guide.color }]}>
-      <Text style={styles.label}>{rank}</Text>
-      <Text style={styles.mixName}>{card.name}</Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <View style={{ flex: 1, gap: 4 }}>
+          <Text style={styles.label}>{rank}</Text>
+          <Text style={styles.mixName}>{card.name}</Text>
+        </View>
+        <Mascot slug={card.slug} size={48} variant="animal" name={card.name} />
+      </View>
       <Text style={styles.body}>{card.description}</Text>
       <Text style={[styles.body, { color: COLORS.muted, marginTop: 6 }]}>
         Strength: {card.strengths[0]} · Watch for: {card.blind_spots[0]}
@@ -82,8 +88,11 @@ export function ArchetypeProfile({ result }: { result: AssessmentResult }) {
   return (
     <View style={{ gap: 20 }}>
       <LinearGradient colors={[guide.color, theme.deep]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.card}>
-        <View style={styles.badge}>
-          <Text style={styles.badgeText}>YOUR PRIMARY PATTERN</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' }}>
+          <View style={styles.badge}>
+            <Text style={styles.badgeText}>YOUR PRIMARY PATTERN</Text>
+          </View>
+          <Mascot slug={primary.slug} size={96} name={primary.name} />
         </View>
         <Text style={styles.name} accessibilityRole="header">
           {primary.name}

@@ -1,0 +1,31 @@
+import { memo } from 'react';
+import { View } from 'react-native';
+import { SvgXml } from 'react-native-svg';
+
+import { mascotLabel, mascotXml, type MascotVariant } from './mascots';
+
+/**
+ * An archetype's mascot (v1.4.0.1). `full` is the animal in its halo and orb;
+ * `animal` is the animal alone, for small spots. Draws nothing for an unknown
+ * archetype, so it's safe before a result exists.
+ */
+export const Mascot = memo(function Mascot({
+  slug,
+  size,
+  variant = 'full',
+  name,
+}: {
+  slug: string | null | undefined;
+  size: number;
+  variant?: MascotVariant;
+  /** The archetype's name, for the screen reader label. */
+  name?: string;
+}) {
+  const xml = mascotXml(slug, variant);
+  if (!xml) return null;
+  return (
+    <View accessible accessibilityRole="image" accessibilityLabel={mascotLabel(slug, name)} style={{ width: size, height: size }}>
+      <SvgXml xml={xml} width={size} height={size} />
+    </View>
+  );
+});
