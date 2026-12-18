@@ -11,7 +11,7 @@ const message = process.argv.slice(2).join(' ').trim() || 'Update';
 
 const result = spawnSync(
   'npx',
-  ['eas-cli', 'update', '--channel', 'preview', '--platform', 'android', '--message', JSON.stringify(message)],
+  ['eas-cli', 'update', '--channel', 'preview', '--environment', 'preview', '--platform', 'android', '--message', JSON.stringify(message)],
   { stdio: 'inherit', shell: true, env: { ...process.env, ...live } },
 );
 process.exit(result.status ?? 1);
