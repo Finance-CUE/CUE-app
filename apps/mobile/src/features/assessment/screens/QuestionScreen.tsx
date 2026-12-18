@@ -21,6 +21,8 @@ interface QuestionScreenProps<T extends string | number> {
   onContinue: () => void;
   isSubmitting: boolean;
   error: string | null;
+  /** Retake only: a way out, shown after the step counter. */
+  onCancel?: () => void;
 }
 
 export function QuestionScreen<T extends string | number>({
@@ -34,6 +36,7 @@ export function QuestionScreen<T extends string | number>({
   onContinue,
   isSubmitting,
   error,
+  onCancel,
 }: QuestionScreenProps<T>) {
   const insets = useSafeAreaInsets();
   const canContinue = selected !== null && !isSubmitting;
@@ -47,6 +50,11 @@ export function QuestionScreen<T extends string | number>({
         <Text style={styles.counter}>
           {step} / {total}
         </Text>
+        {onCancel ? (
+          <TouchableOpacity accessibilityRole="button" onPress={onCancel} hitSlop={8} style={styles.cancel}>
+            <Text style={styles.cancelLabel}>Cancel</Text>
+          </TouchableOpacity>
+        ) : null}
       </View>
 
       <ScrollView
@@ -115,6 +123,8 @@ const styles = StyleSheet.create({
   },
   fill: { height: 6, borderRadius: 3, backgroundColor: COLORS.purple },
   counter: { marginLeft: 16, fontSize: 14, color: COLORS.muted },
+  cancel: { marginLeft: 16, minHeight: 44, justifyContent: 'center' },
+  cancelLabel: { fontSize: 14, color: COLORS.muted },
   scroll: { flex: 1 },
   body: { paddingTop: 24, paddingBottom: 24 },
   part: {

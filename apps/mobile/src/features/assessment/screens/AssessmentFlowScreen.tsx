@@ -174,7 +174,7 @@ export function AssessmentFlowScreen({ retake = false }: { retake?: boolean }) {
     );
   }
 
-  // Retake only: a way out of the quiz.
+  // Retake only: a way out of the quiz from the intro (questions show Cancel in their progress row).
   const withCancel = (screen: ReactNode) =>
     retake ? (
       <View style={{ flex: 1 }}>
@@ -203,7 +203,7 @@ export function AssessmentFlowScreen({ retake = false }: { retake?: boolean }) {
   }
 
   if (index === MONEY_WHY_INDEX) {
-    return withCancel(
+    return (
       <QuestionScreen
         part={MONEY_WHY_PART}
         step={TOTAL_STEPS}
@@ -215,13 +215,14 @@ export function AssessmentFlowScreen({ retake = false }: { retake?: boolean }) {
         onContinue={handleContinue}
         isSubmitting={isSubmitting}
         error={error}
-      />,
+        onCancel={retake ? () => router.back() : undefined}
+      />
     );
   }
 
   const question = QUESTIONS[index];
 
-  return withCancel(
+  return (
     <QuestionScreen
       part={question.part}
       step={index + 1}
@@ -233,7 +234,8 @@ export function AssessmentFlowScreen({ retake = false }: { retake?: boolean }) {
       onContinue={handleContinue}
       isSubmitting={isSubmitting}
       error={error}
-    />,
+      onCancel={retake ? () => router.back() : undefined}
+    />
   );
 }
 
