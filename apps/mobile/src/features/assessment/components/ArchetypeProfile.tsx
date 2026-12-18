@@ -4,7 +4,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { bandLabel, barPercent, DIMENSIONS, guideFor } from '@/features/assessment/archetypeGuide';
 import { COLORS, HEADING_FONT } from '@/features/assessment/theme';
 import type { ArchetypeCard, AssessmentResult } from '@/features/assessment/types';
-import { Mascot } from '@/features/mascots/Mascot';
+import { MascotAvatar } from '@/features/mascots/Mascot';
 import { buildTheme } from '@/features/theme/archetypeTheme';
 
 function TraitCard({ title, items, dot }: { title: string; items: string[]; dot: string }) {
@@ -36,12 +36,10 @@ function MixCard({ rank, card }: { rank: string; card: ArchetypeCard }) {
   const guide = guideFor(card.slug);
   return (
     <View style={[styles.mix, { borderLeftColor: guide.color }]}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-        <View style={{ flex: 1, gap: 4 }}>
-          <Text style={styles.label}>{rank}</Text>
-          <Text style={styles.mixName}>{card.name}</Text>
-        </View>
-        <Mascot slug={card.slug} size={48} variant="animal" name={card.name} />
+      <Text style={styles.label}>{rank}</Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        <MascotAvatar slug={card.slug} size={36} background={`${guide.soft}88`} name={card.name} />
+        <Text style={[styles.mixName, { flex: 1 }]}>{card.name}</Text>
       </View>
       <Text style={styles.body}>{card.description}</Text>
       <Text style={[styles.body, { color: COLORS.muted, marginTop: 6 }]}>
@@ -88,15 +86,15 @@ export function ArchetypeProfile({ result }: { result: AssessmentResult }) {
   return (
     <View style={{ gap: 20 }}>
       <LinearGradient colors={[guide.color, theme.deep]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.card}>
-        <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' }}>
-          <View style={styles.badge}>
-            <Text style={styles.badgeText}>YOUR PRIMARY PATTERN</Text>
-          </View>
-          <Mascot slug={primary.slug} size={96} name={primary.name} />
+        <View style={styles.badge}>
+          <Text style={styles.badgeText}>YOUR PRIMARY PATTERN</Text>
         </View>
-        <Text style={styles.name} accessibilityRole="header">
-          {primary.name}
-        </Text>
+        <View style={styles.nameRow}>
+          <MascotAvatar slug={primary.slug} size={52} background="rgba(255,255,255,0.9)" name={primary.name} />
+          <Text style={[styles.name, { flex: 1, marginTop: 0 }]} accessibilityRole="header">
+            {primary.name}
+          </Text>
+        </View>
         <Text style={styles.description}>{primary.description}</Text>
         <Text style={styles.question}>“{guide.question}”</Text>
       </LinearGradient>
@@ -152,6 +150,7 @@ const styles = StyleSheet.create({
     borderRadius: 11,
     backgroundColor: 'rgba(255,255,255,0.9)',
   },
+  nameRow: { marginTop: 18, flexDirection: 'row', alignItems: 'center', gap: 14 },
   badgeText: { fontSize: 11, fontWeight: '700', letterSpacing: 0.5, color: COLORS.cardDark },
   name: {
     marginTop: 18,

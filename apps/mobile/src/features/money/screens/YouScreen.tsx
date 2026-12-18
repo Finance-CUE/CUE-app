@@ -9,7 +9,8 @@ import { fetchResult } from '@/features/assessment/api';
 import { COLORS, HEADING_FONT, FONT, useDashboardTheme } from '@/features/money/palette';
 import { useAuthStore } from '@/features/auth/store';
 import { track } from '@/features/events/tracker';
-import { Mascot } from '@/features/mascots/Mascot';
+import { guideFor } from '@/features/assessment/archetypeGuide';
+import { MascotAvatar } from '@/features/mascots/Mascot';
 import { fetchExportLink } from '@/features/privacy/api';
 import { toErrorMessage } from '@/lib/api';
 import { versionLine } from '@/features/updates/version';
@@ -144,14 +145,10 @@ export function YouScreen() {
           </>
         ) : primary ? (
           <>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-              <View style={{ flex: 1 }}>
-                <Text style={{ fontFamily: FONT.regular, fontSize: 11, letterSpacing: 1, color: COLORS.muted }}>THE PATTERN CUE CURRENTLY SEES</Text>
-                <Text style={{ fontSize: 24, color: COLORS.text, fontFamily: HEADING_FONT, marginTop: 6 }}>
-                  {primary.name}
-                </Text>
-              </View>
-              <Mascot slug={primary.slug} size={64} name={primary.name} />
+            <Text style={{ fontFamily: FONT.regular, fontSize: 11, letterSpacing: 1, color: COLORS.muted }}>THE PATTERN CUE CURRENTLY SEES</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 8 }}>
+              <MascotAvatar slug={primary.slug} size={44} background={`${guideFor(primary.slug).soft}88`} name={primary.name} />
+              <Text style={{ flex: 1, fontSize: 24, color: COLORS.text, fontFamily: HEADING_FONT }}>{primary.name}</Text>
             </View>
             {result.data?.secondary ? (
               <Text style={{ fontFamily: FONT.medium, fontSize: 14, color: COLORS.text, marginTop: 4 }}>
