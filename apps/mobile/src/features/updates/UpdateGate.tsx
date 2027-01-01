@@ -9,6 +9,10 @@ import { isOlder } from './version';
 type Gate = { kind: 'install'; url: string } | { kind: 'reload' } | null;
 
 const EVERY_MS = 15 * 60 * 1000;
+/** Time for the Modal to close before reloading: reloading under it left a blank screen. */
+const CLOSE_MS = 350;
+/** Still here after this long: the reload didn't happen, so ask for a restart. */
+const STUCK_MS = 10_000;
 const BG = '#FAF7F2';
 const INK = '#292531';
 const MUTED = '#6B6575';
@@ -25,10 +29,18 @@ const ACCENT = '#324357';
  *
  * Both block the app until done. Checked on launch and on return to the app,
  * at most every 15 minutes. Any failure (offline, server asleep) lets the app run.
+ *
+ * Update (v1.4.2): reloading while the Modal was open left Android on a blank
+ * screen until CUE was reopened. Now the Modal closes first, a plain
+ * "Updating CUE..." screen shows, and the reload has its own native screen in
+ * the same colours. If nothing has happened after 10 seconds, it says how to
+ * finish by reopening CUE (the update is already saved).
  */
 export function UpdateGate() {
   const [gate, setGate] = useState<Gate>(null);
   const [busy, setBusy] = useState(false);
+  const [updating, setUpdating] = useState(false);
+  const [stuck, setStuck] = useState(false);
   const last = useRef(0);
 
   const check = useCallback(async () => {
@@ -62,14 +74,68 @@ export function UpdateGate() {
     return () => sub.remove();
   }, [check]);
 
+  const reload = () => {
+    setStuck(false);
+    setUpdating(true);
+    const stuckTimer = setTimeout(() => setStuck(true), STUCK_MS);
+    setTimeout(() => {
+      Updates.reloadAsync({
+        reloadScreenOptions: { backgroundColor: BG, fade: true, spinner: { enabled: true, color: ACCENT, size: 'large' } },
+      }).catch(() => {
+        clearTimeout(stuckTimer);
+        setStuck(true);
+      });
+    }, CLOSE_MS);
+  };
+
+  if (updating) {
+    return (
+      <View
+        accessibilityViewIsModal
+        style={{
+          position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 1000, elevation: 1000,
+          backgroundColor: BG, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 32, gap: 16,
+        }}>
+        {stuck ? (
+          <>
+            <Text accessibilityRole="header" style={{ fontSize: 22, lineHeight: 28, fontWeight: '600', color: INK, textAlign: 'center' }}>
+              Almost there
+            </Text>
+            <Text style={{ fontSize: 15, lineHeight: 22, color: MUTED, textAlign: 'center' }}>
+              The new version is saved. Close CUE and open it again to finish. Your account and data stay as they are.
+            </Text>
+            <TouchableOpacity
+              accessibilityRole="button"
+              onPress={reload}
+              style={{ marginTop: 8, height: 54, alignSelf: 'stretch', borderRadius: 16, backgroundColor: ACCENT, alignItems: 'center', justifyContent: 'center' }}>
+              <Text style={{ fontSize: 16, fontWeight: '600', color: '#FFFFFF' }}>Try again</Text>
+            </TouchableOpacity>
+          </>
+        ) : (
+          <>
+            <ActivityIndicator size="large" color={ACCENT} />
+            <Text accessibilityLiveRegion="polite" style={{ fontSize: 16, color: INK }}>
+              Updating CUE...
+            </Text>
+          </>
+        )}
+      </View>
+    );
+  }
+
   if (!gate) return null;
 
   const install = gate.kind === 'install';
   const go = async () => {
+    if (gate.kind === 'reload') {
+      // Close the Modal first; the reload happens on the plain screen above.
+      setGate(null);
+      reload();
+      return;
+    }
     setBusy(true);
     try {
-      if (gate.kind === 'install') await Linking.openURL(gate.url);
-      else await Updates.reloadAsync();
+      await Linking.openURL(gate.url);
     } catch {
       // Stay on the screen; the button can be tapped again.
     } finally {
