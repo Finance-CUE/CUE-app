@@ -30,7 +30,9 @@ _TABLES: tuple[str, ...] = (
     "app_events",
 )
 # Small tables keyed without an id: read in one go.
-_KEYLESS: tuple[str, ...] = ("assessment_responses", "note_log", "merchant_categories", "privacy_consents")
+_KEYLESS: tuple[str, ...] = (
+    "assessment_responses", "note_log", "merchant_categories", "privacy_consents", "notifications",
+)
 # From before the ledger; may already be gone from the database.
 _LEGACY: tuple[str, ...] = ("spends", "balance_history", "starting_money", "assets")
 # Columns left out of the file: a link's token still opens the link.

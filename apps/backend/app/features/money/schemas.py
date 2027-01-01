@@ -130,6 +130,11 @@ class NudgesPut(_StrictRequest):
     weekly: StrictBool
     # Khata K3: due dates and money open for a month. Older apps leave it out (unchanged).
     khata: StrictBool | None = None
+    # v1.4 P2. Older apps leave these out (unchanged).
+    log: StrictBool | None = None  # reminders to log
+    bills: StrictBool | None = None  # bill and subscription reminders
+    # The reminder time, "21:00": on the quarter hour.
+    log_time: Annotated[str, StringConstraints(pattern=r"^([01][0-9]|2[0-3]):(00|15|30|45)$")] | None = None
 
 
 class Spend(BaseModel):
@@ -228,13 +233,29 @@ class Nudges(BaseModel):
     patterns: bool
     weekly: bool
     khata: bool = True
+    log: bool = False
+    bills: bool = True
+    # "21:00"; None until the user picks a time (Today asks once).
+    log_time: str | None = None
+
+
+NudgeKind = Literal[
+    "pattern", "pre_spend", "spike", "weekly", "subscription", "khata",
+    # v1.4 P2
+    "log_reminder", "spending_up", "streak", "streak_broken", "milestone", "salary", "bill",
+    "inactive", "large_purchase",
+]  # fmt: skip
 
 
 class PlannedNudge(BaseModel):
     id: str
-    kind: Literal["pattern", "pre_spend", "spike", "weekly", "subscription", "khata"]
+    kind: NudgeKind
     title: str
     body: str
     fire_at: datetime
     # Khata notifications open this person's screen when tapped.
     person: str | None = None
+    # v1.4 P2: where a tap goes ("log", "dues", "jar:<id>", "person:<name>", ...).
+    screen: str | None = None
+    # Android action buttons: "log" adds "Add expense" and "Nothing today".
+    category: Literal["log"] | None = None

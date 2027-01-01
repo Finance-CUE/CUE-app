@@ -38,7 +38,7 @@ EVENT_NAMES = frozenset({
     "insight_action_taken",
     # Notifications
     "notification_scheduled", "notification_suppressed", "notification_sent", "notification_opened",
-    "reminder_snoozed",
+    "reminder_snoozed", "reminder_time_set", "reminder_declined",
     # Khata
     "reminder_prepared", "person_settled", "split_saved",
     # Performance

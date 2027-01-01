@@ -568,6 +568,9 @@ class FakeMoney(FakeLedger):
         self.nudges: dict[str, Nudges] = {}
         self.template_calls: list[list[str]] = []
         self.templates_fail = False
+        # sql/027: user -> nid -> row
+        self.notifications: dict[str, dict[str, dict]] = {}
+        self.notifications_fail = False
 
     # One-person splits (sql/017 put_split, set_split_deleted) ---------------------
 
@@ -835,7 +838,30 @@ class FakeMoney(FakeLedger):
     async def put_nudges(self, user_id, data):
         before = await self.get_nudges(user_id)
         body = data.model_dump()
-        if body.get("khata") is None:
-            body["khata"] = before.khata
+        for key in ("khata", "log", "bills", "log_time"):
+            if body.get(key) is None:
+                body[key] = getattr(before, key)
         self.nudges[user_id] = Nudges(**body)
         return self.nudges[user_id]
+
+    # Notifications (sql/027) --------------------------------------------------------
+
+    async def list_notifications(self, user_id, since):
+        if self.notifications_fail:
+            raise MoneyStoreError("Money service unavailable.")
+        rows = [r for r in self.notifications.get(user_id, {}).values() if r["fire_at"] >= since]
+        return sorted(rows, key=lambda r: r["fire_at"], reverse=True)
+
+    async def replace_future_notifications(self, user_id, after, rows):
+        if self.notifications_fail:
+            raise MoneyStoreError("Money service unavailable.")
+        mine = self.notifications.setdefault(user_id, {})
+        for nid in [n for n, r in mine.items() if r["fire_at"] > after]:
+            del mine[nid]
+        for r in rows:
+            mine.setdefault(r["nid"], {**r, "opened_at": None, "opened_action": None})
+
+    async def mark_notification_opened(self, user_id, nid, action, at):
+        row = self.notifications.get(user_id, {}).get(nid)
+        if row is not None and row["opened_at"] is None:
+            row["opened_at"], row["opened_action"] = at, action

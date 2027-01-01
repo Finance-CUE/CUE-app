@@ -259,6 +259,12 @@ def test_reminders_cover_bills_and_rent_but_not_income_or_reminders_off(repo):
         async def list_spends(self, *a, **k):
             return []
 
+        async def list_notifications(self, *a, **k):
+            # As before sql/027 runs: the plan still comes back, without history.
+            from app.features.money.repository import MoneyStoreError
+
+            raise MoneyStoreError("no table")
+
         async def get_nudges(self, user_id):
             from app.features.money.schemas import Nudges
 
@@ -279,5 +285,7 @@ def test_reminders_cover_bills_and_rent_but_not_income_or_reminders_off(repo):
         add_item(c, bank, kind="income", name="Salary", category="salary", next_on=tomorrow)
         add_item(c, bank, name="Quiet", next_on=tomorrow, reminder=False)
         plan = c.get("/api/v1/profile/nudges/plan").json()
-    assert [n["id"].split(":")[1] for n in plan] == [rent["id"]]
-    assert plan[0]["title"] == "Rent is due today"
+    # The day-of reminder, plus (v1.4 P2) the "due in 3 days" one: both for rent only.
+    assert {n["id"].split(":")[1] for n in plan} == {rent["id"]}
+    due = [n for n in plan if n["kind"] == "subscription"]
+    assert len(due) == 1 and due[0]["title"] == "Rent is due today"

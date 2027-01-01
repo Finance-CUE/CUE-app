@@ -187,12 +187,22 @@ class MoneyRepository:
             "users",
             params={
                 "id": f"eq.{_uid(user_id)}",
-                "select": "nudge_pre_spend,nudge_patterns,nudge_weekly,nudge_khata",
+                "select": (
+                    "nudge_pre_spend,nudge_patterns,nudge_weekly,nudge_khata,"
+                    "nudge_log,nudge_bills,log_reminder_time"
+                ),
             },
         )
         return self._nudges(rows[0]) if rows else Nudges(pre_spend=True, patterns=True, weekly=True)
 
     async def put_nudges(self, user_id: str, data: NudgesPut) -> Nudges:
+        # Older apps leave the newer switches out: they stay as they were.
+        optional = {
+            "nudge_khata": data.khata,
+            "nudge_log": data.log,
+            "nudge_bills": data.bills,
+            "log_reminder_time": data.log_time,
+        }
         rows = await self._request(
             "PATCH",
             "users",
@@ -201,8 +211,7 @@ class MoneyRepository:
                 "nudge_pre_spend": data.pre_spend,
                 "nudge_patterns": data.patterns,
                 "nudge_weekly": data.weekly,
-                # Older apps leave Khata out: it stays as it was.
-                **({} if data.khata is None else {"nudge_khata": data.khata}),
+                **{k: v for k, v in optional.items() if v is not None},
             },
             prefer=_REP,
         )
@@ -212,9 +221,48 @@ class MoneyRepository:
 
     @staticmethod
     def _nudges(row: dict) -> Nudges:
+        picked = row.get("log_reminder_time")
         return Nudges(
             pre_spend=row["nudge_pre_spend"],
             patterns=row["nudge_patterns"],
             weekly=row["nudge_weekly"],
             khata=row.get("nudge_khata", True),
+            log=row.get("nudge_log", False),
+            bills=row.get("nudge_bills", True),
+            log_time=str(picked)[:5] if picked else None,
+        )
+
+    # Notifications (sql/027) ----------------------------------------------------
+
+    async def list_notifications(self, user_id: str, since: str) -> list[dict]:
+        """Rows from `since` (ISO time) on, newest first."""
+        return await self._get_all(
+            "notifications",
+            {
+                "user_id": f"eq.{_uid(user_id)}",
+                "fire_at": f"gte.{since}",
+                "select": "*",
+                "order": "fire_at.desc,nid.asc",
+            },
+        )
+
+    async def replace_future_notifications(self, user_id: str, after: str, rows: list[dict]) -> None:
+        """Drops the planned rows still ahead of `after`, then stores `rows` (the new plan)."""
+        uid = _uid(user_id)
+        await self._request("DELETE", "notifications", params={"user_id": f"eq.{uid}", "fire_at": f"gt.{after}"})
+        if rows:
+            await self._request(
+                "POST",
+                "notifications",
+                params={"on_conflict": "user_id,nid"},
+                json=[{**r, "user_id": uid} for r in rows],
+                prefer="resolution=ignore-duplicates,return=minimal",
+            )
+
+    async def mark_notification_opened(self, user_id: str, nid: str, action: str, at: str) -> None:
+        await self._request(
+            "PATCH",
+            "notifications",
+            params={"user_id": f"eq.{_uid(user_id)}", "nid": f"eq.{nid}", "opened_at": "is.null"},
+            json={"opened_at": at, "opened_action": action},
         )

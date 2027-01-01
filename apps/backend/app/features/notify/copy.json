@@ -1,0 +1,115 @@
+{
+  "_source": "CUE archetype notification copy (27 Nov 2026), word for word. Reminders to log: tech spec (14 Dec 2026), 'Example lines (neutral voice)'. Placeholders: {goal} ₹{amount} {category} {bill} {merchant} {n} {pct} {day} {date}. A line may name another fact for ₹{amount} with \"amount\", and may need a condition with \"requires\". A line that can't be filled falls back to the neutral line; if that can't be filled either, nothing is sent.",
+  "situations": {
+    "spending_up": {
+      "dreamer": {"title": "Small choices, big plans", "body": "{category} is running higher than usual this week. A quick look keeps {goal} on its timeline."},
+      "comfort_spender": {"title": "Checking in on your week", "body": "{category} spending is up this week. No judgement, just a look together. How are you doing?"},
+      "social_spender": {"title": "A busy week with your people", "body": "{category} is ₹{amount} above your usual. Want to plan the next few outings so they still fit?"},
+      "thrill_chaser": {"title": "You've been exploring", "body": "{category} is ₹{amount} ahead of your usual pace. A quick check keeps your next adventure funded."},
+      "prepared_one": {"title": "One line moved this week", "body": "{category} is ₹{amount} above your usual. Everything else is steady. The detail is here if you want it."},
+      "optimizer": {"title": "{category} up {pct}% on average", "body": "That's ₹{amount} over your 3-month baseline. One change would bring it back in line. See it?"},
+      "curator": {"title": "A different kind of week", "body": "You've spent more on {category} than usual. Does it still feel like money well spent?"},
+      "outrunner": {"title": "Pace check", "body": "{category} is ₹{amount} ahead of plan. One small adjustment keeps this month's target on track."},
+      "autopilot": {"title": "One thing to look at", "body": "{category} is a little higher this week. Everything else is on track. Takes 30 seconds."},
+      "survival_saver": {"title": "Your savings are untouched", "body": "{category} is ₹{amount} above usual this week, and nothing you've saved has moved. Details here.", "requires": "savings_untouched"},
+      "neutral": {"title": "{category} is up this week", "body": "₹{amount} above your usual. Take a look when you have a minute."}
+    },
+    "streak": {
+      "dreamer": {"title": "{n} weeks closer to {goal}", "body": "{n} weeks of saving in a row. This is what turning a plan into reality looks like."},
+      "comfort_spender": {"title": "{n} weeks, steady and kind", "body": "You've saved {n} weeks in a row. That's you looking after future you. It deserves a moment."},
+      "social_spender": {"title": "{n} weeks, still showing up", "body": "You've saved {n} weeks running and still made time for your people. That's the balance."},
+      "thrill_chaser": {"title": "{n}-week streak unlocked", "body": "{n} weeks of saving in a row. Every week builds the fund for your next big yes."},
+      "prepared_one": {"title": "{n} weeks, right on plan", "body": "Your savings have landed {n} weeks in a row. Consistent, exactly as you planned it."},
+      "optimizer": {"title": "{n}-week streak, ₹{amount} saved", "body": "That's {pct}% above your target rate. Automating it would lock this in with zero effort."},
+      "curator": {"title": "{n} weeks of intention", "body": "You've saved {n} weeks in a row toward what matters to you. Quietly building."},
+      "outrunner": {"title": "{n} weeks straight", "body": "₹{amount} saved over {n} weeks. Momentum like this compounds. Keep it sustainable."},
+      "autopilot": {"title": "Running smoothly: {n} weeks", "body": "Your savings have gone through {n} weeks in a row. Nothing to do. It's working."},
+      "survival_saver": {"title": "{n} weeks of steady saving", "body": "Your cushion grew by ₹{amount} over {n} weeks. Each week makes you more secure."},
+      "neutral": {"title": "{n} weeks of saving in a row", "body": "₹{amount} saved so far. Steady progress toward {goal}."}
+    },
+    "streak_broken": {
+      "dreamer": {"title": "Your plan is still here", "body": "This week's saving didn't happen. One week doesn't change where you're headed. Pick it back up?"},
+      "comfort_spender": {"title": "No pressure this week", "body": "Saving paused this week, and that's okay. When you're ready, even ₹{amount} starts it again."},
+      "social_spender": {"title": "A full week, it seems", "body": "Saving skipped this week. Want to set a little aside before this weekend's plans begin?"},
+      "thrill_chaser": {"title": "Reset and go again", "body": "Your streak ended at {n} weeks. Fresh start: can you beat it from here?"},
+      "prepared_one": {"title": "Saving skipped this week", "body": "Your plan has room for this. Here's how to catch up over the next month without strain."},
+      "optimizer": {"title": "Streak ended at {n} weeks", "body": "Catching up costs ₹{amount} a week for 4 weeks. Or turn on auto-save so it can't slip.", "amount": "catch_up"},
+      "curator": {"title": "A pause, not a new path", "body": "Saving didn't happen this week. Is {goal} still the one that matters most right now?"},
+      "outrunner": {"title": "Streak ended. Record stands.", "body": "Your best run is {n} weeks. One transfer today starts the next climb."},
+      "autopilot": {"title": "One step skipped", "body": "This week's saving didn't go through. Tap once to move ₹{amount} now."},
+      "survival_saver": {"title": "Your savings are safe", "body": "This week's transfer didn't happen, and nothing you've saved has moved. Catch up whenever it suits you.", "requires": "savings_untouched"},
+      "neutral": {"title": "This week's saving didn't happen", "body": "Nothing else has changed. Pick it back up whenever you're ready."}
+    },
+    "milestone": {
+      "dreamer": {"title": "{goal} is {pct}% real", "body": "You're {pct}% of the way there. Picture it: it's closer now than it has ever been."},
+      "comfort_spender": {"title": "Look how far you've come", "body": "{goal} just reached {pct}%. You did this one week at a time. Take a moment."},
+      "social_spender": {"title": "{pct}% of the way to {goal}", "body": "You got here while still showing up for your people. Worth sharing with someone?"},
+      "thrill_chaser": {"title": "Milestone hit: {pct}%", "body": "{goal} is {pct}% funded. The next adventure is getting very real."},
+      "prepared_one": {"title": "{goal}: {pct}% reached", "body": "You're on schedule with ₹{amount} to go. Your plan is doing exactly what you built it to do.", "amount": "remaining"},
+      "optimizer": {"title": "{goal} at {pct}%", "body": "At this rate you finish by {date}. Adding ₹{amount} a month gets you there sooner. See how much?"},
+      "curator": {"title": "{goal} is {pct}% there", "body": "Money set aside for something you care about. That's {pct}% of the way."},
+      "outrunner": {"title": "{pct}% done. On to the next.", "body": "You hit this ahead of plan. Take a second to enjoy it before the next milestone."},
+      "autopilot": {"title": "{goal} reached {pct}%", "body": "Your automatic savings got you here. No action needed."},
+      "survival_saver": {"title": "{goal}: {pct}% secured", "body": "₹{amount} now set aside. You're better protected than you were last month."},
+      "neutral": {"title": "{goal} reached {pct}%", "body": "₹{amount} saved so far. See how far you've come."}
+    },
+    "salary": {
+      "dreamer": {"title": "Payday: fuel for {goal}", "body": "Salary's in. Move ₹{amount} to {goal} first and let the rest of the month follow."},
+      "comfort_spender": {"title": "Salary's in", "body": "A fresh month. Set aside a little for {goal} and a little for yourself. Both matter."},
+      "social_spender": {"title": "Payday plans?", "body": "Salary's in. Set this month's social budget now, so every plan with friends feels easy."},
+      "thrill_chaser": {"title": "New month, new runway", "body": "Salary's in. Fund your adventure pot first, then go enjoy the month."},
+      "prepared_one": {"title": "Salary credited", "body": "Your usual ₹{amount} to savings is ready. Confirm it and your month is set."},
+      "optimizer": {"title": "Salary in: ₹{amount}", "body": "Suggested split from your last 3 months is ready: save, bills, spend. Apply it in one tap?", "amount": "salary"},
+      "curator": {"title": "A fresh month", "body": "Salary's in. What do you want this month's money to make room for?"},
+      "outrunner": {"title": "Payday. Make it count.", "body": "Salary's in. Put ₹{amount} to work today and you stay ahead on {goal}."},
+      "autopilot": {"title": "Salary in. All set.", "body": "Your savings and bills will go out as usual. Nothing else needed from you."},
+      "survival_saver": {"title": "Salary credited", "body": "Top up your safety net first. ₹{amount} takes you to {n} months of cover."},
+      "neutral": {"title": "Salary credited", "body": "A fresh month. Set aside ₹{amount} for {goal} now, if that suits you."}
+    },
+    "bill": {
+      "dreamer": {"title": "{bill} due {day}", "body": "Paid and cleared means nothing slows down {goal}. Pay it now?"},
+      "comfort_spender": {"title": "A gentle reminder", "body": "{bill} of ₹{amount} is due {day}. Sorting it now is one less thing on your mind."},
+      "social_spender": {"title": "{bill} due {day}", "body": "₹{amount} due soon. Easier to clear it before the weekend plans start."},
+      "thrill_chaser": {"title": "Quick one before you go", "body": "{bill} (₹{amount}) is due {day}. Pay now and save the late fee for something better."},
+      "prepared_one": {"title": "{bill} due {day}", "body": "₹{amount}, and the funds are there. Pay now or let it run as scheduled."},
+      "optimizer": {"title": "{bill}: ₹{amount} due {day}", "body": "Paying today avoids a late fee. Autopay would take this off your list for good."},
+      "curator": {"title": "{bill} renews {day}", "body": "₹{amount}. Still something you use and value?"},
+      "outrunner": {"title": "{bill} due {day}", "body": "Clear it now and stay on schedule. Setting up autopay takes 20 seconds."},
+      "autopilot": {"title": "{bill} due {day}", "body": "This one isn't on autopay yet. Set it once and forget about it?"},
+      "survival_saver": {"title": "{bill} due {day}", "body": "₹{amount}, and you have enough set aside to cover it. Pay whenever you're ready."},
+      "neutral": {"title": "{bill} due {day}", "body": "₹{amount}. Pay now, or leave it and we'll remind you on the day."}
+    },
+    "inactive": {
+      "dreamer": {"title": "{goal} is waiting for you", "body": "It's been a little while. Two minutes today keeps your plan moving."},
+      "comfort_spender": {"title": "Just checking in", "body": "No need to catch up on everything. Open CUE when you're ready, and we'll start small."},
+      "social_spender": {"title": "Been a busy week?", "body": "Log your last few outings in a minute and see where your month stands."},
+      "thrill_chaser": {"title": "What have you been up to?", "body": "Log your latest adventures in a minute and see how much runway is left."},
+      "prepared_one": {"title": "Your weekly review is ready", "body": "One week of activity to check. It takes about two minutes."},
+      "optimizer": {"title": "{n} transactions to review", "body": "Unreviewed entries skew your insights. Clear them in 2 minutes."},
+      "curator": {"title": "A quiet moment for money?", "body": "Your week is ready to look back on, whenever you are."},
+      "outrunner": {"title": "Your progress report is ready", "body": "See how this week moved you toward {goal}. Takes 60 seconds."},
+      "autopilot": {"title": "Everything's fine", "body": "Nothing urgent. There's one small thing to look at when you have a minute."},
+      "survival_saver": {"title": "All accounts steady", "body": "No surprises while you were away. Take a look whenever you like."},
+      "neutral": {"title": "Your week is ready to review", "body": "A quick look takes about two minutes, whenever you like."}
+    },
+    "large_purchase": {
+      "dreamer": {"title": "Big purchase logged", "body": "₹{amount} at {merchant}. Part of the plan for {goal}? Tag it and CUE learns."},
+      "comfort_spender": {"title": "How do you feel about this one?", "body": "₹{amount} at {merchant}. Tap to note how you felt. It helps spot what you need."},
+      "social_spender": {"title": "₹{amount} at {merchant}", "body": "Was this a shared plan? Split it or tag who it was with."},
+      "thrill_chaser": {"title": "Something big just happened", "body": "₹{amount} at {merchant}. Worth it? Tag it to see how it fits your adventure fund."},
+      "prepared_one": {"title": "Large payment: ₹{amount}", "body": "At {merchant}. Was this planned? Mark it and your forecast updates."},
+      "optimizer": {"title": "₹{amount} at {merchant}", "body": "That's {n} times your average payment. Categorise it to keep your insights accurate."},
+      "curator": {"title": "A considered purchase?", "body": "₹{amount} at {merchant}. Add a note on why. It's nice to look back on."},
+      "outrunner": {"title": "₹{amount} at {merchant}", "body": "An investment in you, or a one-off? Tag it so your progress stays accurate."},
+      "autopilot": {"title": "₹{amount} at {merchant}", "body": "Higher than usual. If you expected it, there's nothing to do."},
+      "survival_saver": {"title": "₹{amount} at {merchant}", "body": "Your emergency fund is unchanged. Planned purchases like this are part of a healthy plan.", "requires": "savings_untouched"},
+      "neutral": {"title": "₹{amount} at {merchant}", "body": "Higher than your usual payment. Add a tag so CUE can learn what it was."}
+    }
+  },
+  "log_reminder": [
+    {"title": "Anything to add from today?", "body": "Takes about 20 seconds. Tap to log, or mark today as a no-spend day."},
+    {"title": "Quick one before bed", "body": "Log today's spending while you still remember it."},
+    {"title": "Today, in one tap", "body": "Add what you spent, or tell CUE nothing happened. Both help."},
+    {"title": "Your week so far", "body": "{n} days logged this week. Add today to keep the picture clear."}
+  ]
+}

@@ -90,7 +90,10 @@ def build_plan(
     templates: list[NudgeTemplate],
     subscriptions: Sequence[Subscription] = (),
     booklet: str | None = None,
+    one_a_day: bool = True,
 ) -> list[PlannedNudge]:
+    """The next week's nudges. `one_a_day=False` returns every candidate and leaves
+    the daily limits to the one scheduler (app/features/notify/scheduler.py)."""
     ctx = NudgeContext(
         spends=[s for s in spends if s.category != "subscription"],
         now=now,
@@ -99,6 +102,7 @@ def build_plan(
         booklet=booklet,
     )
     by_day: dict = {}
+    every: list[PlannedNudge] = []
     for rule in RULES:
         if not getattr(prefs, rule.pref):
             continue
@@ -106,12 +110,14 @@ def build_plan(
             copy = _render(templates, archetype_slug, t)
             if copy is None:
                 continue
-            by_day[t.fire_at.date()] = PlannedNudge(
+            nudge = PlannedNudge(
                 id=f"{t.kind}:{t.key}:{t.fire_at.date()}",
                 kind=t.kind, title=copy[0], body=copy[1], fire_at=t.fire_at,
             )  # fmt: skip
+            by_day[t.fire_at.date()] = nudge
+            every.append(nudge)
 
-    plan = list(by_day.values())
+    plan = list(by_day.values()) if one_a_day else every
     for sub in subscriptions:  # outside the daily cap and the toggles
         due = sub.next_billing_on
         if not sub.active or due is None:
@@ -128,6 +134,7 @@ def build_plan(
                 title=f"{sub.name} is due today",
                 body="Open CUE to mark it paid or skip it.",
                 fire_at=fire,
+                screen="dues",
             )
         )
     return sorted(plan, key=lambda n: n.fire_at)

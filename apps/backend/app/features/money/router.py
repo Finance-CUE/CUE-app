@@ -9,7 +9,7 @@ router's limiter. Request bodies are never logged.
 """
 
 import uuid
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Annotated
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -47,6 +47,9 @@ from app.features.money.schemas import (
     TrendPoint,
 )
 from app.features.money.service import billing_date, due_months, next_billing_on
+from app.features.notify import service as notify_service
+from app.features.notify import situations
+from app.features.notify.schemas import InboxItem, NotificationOpened
 
 router = APIRouter(prefix="/money", tags=["money"])
 profile_router = APIRouter(prefix="/profile", tags=["profile"])
@@ -453,7 +456,9 @@ async def nudge_plan(
 ) -> list[PlannedNudge]:
     now = datetime.now(tz)
     start = now.date() - timedelta(days=HISTORY_DAYS - 1)
-    spends = await _spends(repo, user_id, start, now.date())
+    # The whole ledger, once: spends, Khata, and the v1.4 P2 situations all read it.
+    ledger_rows = await repo.list_transactions(user_id)
+    spends = legacy.spends_of(r for r in ledger_rows if start <= _day(r["occurred_on"]) <= now.date())
     prefs = await repo.get_nudges(user_id)
     result = await assessment_repo.get_latest_result(user_id)
     slug = result.primary if result else None
@@ -464,6 +469,7 @@ async def nudge_plan(
     # Every scheduled payment with its reminder on (sql/012): subscriptions, bills,
     # rent, EMIs. Expected income is never a reminder.
     answers = await repo.schedule_answers(user_id)
+    schedule_rows = await repo.list_schedule(user_id)
     subs = [
         Subscription(
             id=item.id,
@@ -475,18 +481,99 @@ async def nudge_plan(
             created_at=row["created_at"],
             next_billing_on=schedule.next_due(item, answers, now.date()),
         )
-        for row in await repo.list_schedule(user_id)
+        for row in schedule_rows
         if (item := to_schedule_item(row)).active and item.reminder and schedule.is_payment(item)
     ]
+    # Every candidate; the one scheduler (v1.4 P2) applies the daily limits. The
+    # "spending above usual" situation replaces the old spike nudge.
     plan = build_plan(
-        spends, slug, prefs, now, templates, subs, load_archetype_context(slug)
+        spends, slug, prefs, now, templates, subs, load_archetype_context(slug), one_a_day=False
     )
+    plan = [n for n in plan if n.kind != "spike"]
     if prefs.khata:
-        plan = sorted(plan + await _khata_nudges(repo, user_id, now), key=lambda n: n.fire_at)
-    return plan
+        plan += await _khata_nudges(repo, user_id, now, ledger_rows)
+    world = await _notify_world(repo, user_id, now, ledger_rows, subs, schedule_rows, answers)
+    return await notify_service.build(repo, user_id, world, prefs, slug, plan)
 
 
-async def _khata_nudges(repo: LedgerRepository, user_id: str, now: datetime) -> list[PlannedNudge]:
+@profile_router.get("/notifications")
+@limiter.limit("60/minute")
+async def notification_inbox(request: Request, user_id: UserId, repo: Repo, tz: Tz) -> list[InboxItem]:
+    """You > Notifications: the last 30 days of notifications, newest first."""
+    rows = await notify_service.inbox(repo, user_id, datetime.now(tz))
+    return [
+        InboxItem(
+            id=r["nid"], kind=r["kind"], title=r["title"], body=r["body"], fire_at=r["fire_at"],
+            screen=r.get("screen"), archetype=r.get("archetype"), opened=r.get("opened_at") is not None,
+        )  # fmt: skip
+        for r in rows
+    ]
+
+
+@profile_router.post("/notifications/opened", status_code=status.HTTP_204_NO_CONTENT)
+@limiter.limit("60/minute")
+async def notification_opened(
+    request: Request, payload: NotificationOpened, user_id: UserId, repo: Repo
+) -> Response:
+    """A tap on a notification, or one of its buttons. "Nothing today" counts as logging."""
+    now = datetime.now(UTC).isoformat()
+    await repo.mark_notification_opened(user_id, payload.id, payload.action, now)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+def _day(value) -> date:
+    return value if isinstance(value, date) else date.fromisoformat(str(value)[:10])
+
+
+def _at(value) -> datetime:
+    return value if isinstance(value, datetime) else datetime.fromisoformat(str(value))
+
+
+async def _notify_world(
+    repo: LedgerRepository, user_id: str, now: datetime, ledger_rows: list[dict],
+    subs: list[Subscription], schedule_rows: list[dict], answers,
+) -> situations.World:  # fmt: skip
+    """What the v1.4 P2 situations read. Goal Jars are best effort."""
+    try:
+        jar_rows, move_rows = await repo.list_jars(user_id), await repo.list_jar_moves(user_id)
+    except MoneyStoreError:
+        jar_rows, move_rows = [], []
+    paydays = [
+        d
+        for row in schedule_rows
+        if (item := to_schedule_item(row)).active and item.kind == "income" and item.category == "salary"
+        and (d := schedule.next_due(item, answers, now.date())) is not None
+    ]  # fmt: skip
+    return situations.World(
+        now=now,
+        entries=[
+            situations.Entry(
+                id=r["id"], type=r["type"], amount_paise=int(r["amount_paise"]), category=r.get("category"),
+                description=r.get("description") or "", occurred_on=_day(r["occurred_on"]), created_at=_at(r["created_at"]),
+            )  # fmt: skip
+            for r in ledger_rows
+        ],
+        jars=[
+            situations.Jar(id=j["id"], name=j["name"], target_paise=int(j["target_paise"]), status=j["status"], created_at=_at(j["created_at"]))
+            for j in jar_rows
+        ],  # fmt: skip
+        moves=[
+            situations.Move(jar_id=m["jar_id"], amount_paise=int(m["amount_paise"]), occurred_on=_day(m["occurred_on"]), created_at=_at(m["created_at"]))
+            for m in move_rows
+        ],  # fmt: skip
+        bills=[
+            situations.Bill(id=s.id, name=s.name, amount_paise=s.amount_paise, due_on=s.next_billing_on)
+            for s in subs
+            if s.next_billing_on is not None
+        ],
+        paydays=paydays,
+        horizon_days=HORIZON_DAYS,
+    )
+
+
+async def _khata_nudges(
+    repo: LedgerRepository, user_id: str, now: datetime, rows: list[dict] | None = None
+) -> list[PlannedNudge]:
     """Khata spec K3 notifications. Best effort: a Khata hiccup never costs the others."""
     # people_router imports Tz from here, so these come in late.
     from app.features.money.khata_nudges import khata_plan
@@ -494,7 +581,8 @@ async def _khata_nudges(repo: LedgerRepository, user_id: str, now: datetime) -> 
     from app.features.money.people_service import load_people_data
 
     try:
-        rows = await repo.list_transactions(user_id)
+        if rows is None:
+            rows = await repo.list_transactions(user_id)
         data = await load_people_data(repo, user_id)
         _, people = _people_out(rows, data, now.date())
     except MoneyStoreError:

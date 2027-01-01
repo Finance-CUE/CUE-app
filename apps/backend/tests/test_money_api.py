@@ -424,10 +424,10 @@ def test_delete_returns_204_then_404_and_bad_id_is_422():
 
 def test_nudges_round_trip():
     with _client(FakeRepo()) as c:
-        assert c.get(NUDGES).json() == {"pre_spend": True, "patterns": True, "weekly": True, "khata": True}
+        assert c.get(NUDGES).json() == {"pre_spend": True, "patterns": True, "weekly": True, "khata": True, "log": False, "bills": True, "log_time": None}
         put = c.put(NUDGES, json={"pre_spend": False, "patterns": True, "weekly": False, "khata": False})
         assert put.status_code == 200
-        assert c.get(NUDGES).json() == {"pre_spend": False, "patterns": True, "weekly": False, "khata": False}
+        assert c.get(NUDGES).json() == {"pre_spend": False, "patterns": True, "weekly": False, "khata": False, "log": False, "bills": True, "log_time": None}
         # An older app leaves Khata out: it stays as it was.
         assert c.put(NUDGES, json={"pre_spend": True, "patterns": True, "weekly": True}).json()["khata"] is False
 
@@ -487,7 +487,7 @@ def test_nudge_plan_returns_pattern_nudge_with_archetype_copy():
         app.dependency_overrides[get_assessment_repo] = lambda: FakeAssessmentRepo("optimizer")
         body = c.get(f"{NUDGES}/plan").json()
     assert len(body) >= 1 and body[0]["kind"] == "pattern"
-    assert set(body[0]) == {"id", "kind", "title", "body", "fire_at", "person"}
+    assert set(body[0]) == {"id", "kind", "title", "body", "fire_at", "person", "screen", "category"}
     assert body[0]["id"].startswith("pattern:zomato:")
     assert "₹900" in body[0]["body"] or "₹900" in body[0]["title"]
     assert body[0]["fire_at"].endswith("+05:30")
@@ -496,12 +496,17 @@ def test_nudge_plan_returns_pattern_nudge_with_archetype_copy():
 def test_nudge_plan_without_assessment_or_spends():
     with _client(FakeRepo()) as c:
         app.dependency_overrides[get_assessment_repo] = lambda: FakeAssessmentRepo(None)
-        assert c.get(f"{NUDGES}/plan").json() == []
+        # Only the "inactive" pushes, scheduled ahead from every open (v1.4 P2).
+        assert _kinds(c.get(f"{NUDGES}/plan").json()) == {"inactive"}
     repo = FakeRepo()
     _seed_pattern(repo)
     with _client(repo) as c:
         app.dependency_overrides[get_assessment_repo] = lambda: FakeAssessmentRepo(None)
         assert c.get(f"{NUDGES}/plan").json()[0]["kind"] == "pattern"  # default copy
+
+
+def _kinds(plan: list) -> set:
+    return {n["kind"] for n in plan}
 
 
 def _plan(repo: FakeRepo, user: str = USER_A) -> list:
@@ -513,8 +518,8 @@ def _plan(repo: FakeRepo, user: str = USER_A) -> list:
 def test_nudge_plan_is_scoped_to_the_caller():
     repo = FakeRepo()
     _seed_pattern(repo)
-    assert _plan(repo, USER_B) == []
-    assert _plan(repo, USER_A)
+    assert _kinds(_plan(repo, USER_B)) == {"inactive"}
+    assert "pattern" in _kinds(_plan(repo, USER_A))
 
 
 def test_nudge_plan_empty_when_both_prefs_off():
@@ -524,13 +529,14 @@ def test_nudge_plan_empty_when_both_prefs_off():
     assert _plan(repo) == []
 
 
-def test_nudge_plan_reads_last_28_days_in_the_requested_zone():
+def test_nudge_plan_runs_in_the_requested_zone():
     repo = FakeRepo()
     with _client(repo) as c:
         app.dependency_overrides[get_assessment_repo] = lambda: FakeAssessmentRepo(None)
-        assert c.get(f"{NUDGES}/plan", params={"tz": "Pacific/Kiritimati"}).status_code == 200
+        plan = c.get(f"{NUDGES}/plan", params={"tz": "Pacific/Kiritimati"}).json()
     today = datetime.now(ZoneInfo("Pacific/Kiritimati")).date()
-    assert repo.list_calls == [(USER_A, today - timedelta(days=27), today)]
+    inactive = [n for n in plan if n["kind"] == "inactive"]
+    assert inactive[0]["fire_at"] == f"{today + timedelta(days=7)}T18:00:00+14:00"
 
 
 def test_nudge_plan_loads_archetype_and_default_templates():
@@ -634,4 +640,4 @@ def test_nudge_plan_keeps_subscription_nudges_when_templates_fail():
         c.post(f"{BASE}/subscriptions", json=_sub(day=tomorrow.day))
         resp = c.get(f"{NUDGES}/plan")
     assert resp.status_code == 200
-    assert [n["kind"] for n in resp.json()] == ["subscription"]
+    assert "subscription" in _kinds(resp.json()) and "pattern" not in _kinds(resp.json())
