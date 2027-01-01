@@ -96,18 +96,49 @@ export type Nudges = {
   weekly: boolean;
   /** Khata K3: due dates and money open for a month. */
   khata?: boolean;
+  /** v1.4 P2: reminders to log. */
+  log?: boolean;
+  /** v1.4 P2: bill and subscription reminders. */
+  bills?: boolean;
+  /** v1.4 P2: the reminder time, "21:00"; null until the user picks one. */
+  log_time?: string | null;
 };
+
+export type NudgeKind =
+  | 'pattern' | 'pre_spend' | 'spike' | 'weekly' | 'subscription' | 'khata'
+  // v1.4 P2
+  | 'log_reminder' | 'spending_up' | 'streak' | 'streak_broken' | 'milestone' | 'salary' | 'bill'
+  | 'inactive' | 'large_purchase';
 
 export type PlannedNudge = {
   id: string;
-  kind: 'pattern' | 'pre_spend' | 'spike' | 'weekly' | 'subscription' | 'khata';
+  kind: NudgeKind;
   title: string;
   body: string;
   /** ISO 8601 with the offset of the requested zone. */
   fire_at: string;
   /** Khata notifications: whose screen a tap opens. */
   person?: string | null;
+  /** v1.4 P2: where a tap goes: "log", "dues", "jar:<id>", "person:<name>", ... */
+  screen?: string | null;
+  /** v1.4 P2: "log" adds the "Add expense" and "Nothing today" buttons. */
+  category?: 'log' | null;
 };
+
+/** You › Notifications: one that went out in the last 30 days. */
+export type InboxItem = {
+  id: string;
+  kind: NudgeKind;
+  title: string;
+  body: string;
+  fire_at: string;
+  screen: string | null;
+  /** The archetype whose mascot sits beside it; null for CUE's own voice. */
+  archetype: string | null;
+  opened: boolean;
+};
+
+export type NotificationAction = 'open' | 'add_expense' | 'nothing_today';
 
 export type KhataInput = {
   direction: Direction;

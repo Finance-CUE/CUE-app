@@ -15,6 +15,8 @@ import type {
   KhataPeople,
   KhataInput,
   MoneySummary,
+  InboxItem,
+  NotificationAction,
   Nudges,
   PlannedNudge,
   Spend,
@@ -210,6 +212,14 @@ export const fetchNudgePlan = (): Promise<PlannedNudge[]> =>
 export async function putNudges(nudges: Nudges): Promise<Nudges> {
   const result = await api.put<Nudges>('/profile/nudges', nudges);
   return result.data;
+}
+
+/** v1.4 P2: the last 30 days of notifications. */
+export const fetchInbox = (): Promise<InboxItem[]> => getWithTz<InboxItem[]>('/profile/notifications', {});
+
+/** v1.4 P2: a tap on a notification or one of its buttons. */
+export async function markNotificationOpened(id: string, action: NotificationAction): Promise<void> {
+  await api.post('/profile/notifications/opened', { id, action });
 }
 
 // P1: scheduled payments and recurring income (spec 4.8) --------------------------

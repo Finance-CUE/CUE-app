@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { type Href, useRouter } from 'expo-router';
+import { type Href, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   type NativeScrollEvent,
@@ -39,6 +39,7 @@ import { ComingUpCard } from '../today/ComingUpCard';
 import { helloLine, shortDay, shortTime } from '../today/model';
 import { NetWorthCard } from '../today/NetWorthCard';
 import { NoteCard } from '../today/NoteCard';
+import { ReminderCard } from '../today/ReminderCard';
 import { ThisMonthCard } from '../today/ThisMonthCard';
 import { MAX_WEEKS_AHEAD, PastDateBanner, TodayHeader } from '../today/TodayHeader';
 import { TodayTransactions } from '../transactions/TodayTransactions';
@@ -175,6 +176,17 @@ export function TodayScreen() {
   });
   const openQuick = flows.openQuick;
 
+  // v1.4 P2: a reminder to log (or its "Add expense" button) opens the expense
+  // form straight away, once the accounts it needs have loaded.
+  const { log } = useLocalSearchParams<{ log?: string }>();
+  useEffect(() => {
+    if (log !== 'expense' || !netWorth.data) return;
+    router.setParams({ log: undefined });
+    backToToday();
+    openQuick('expense');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [log, netWorth.data]);
+
   const scroll = useRef<ScrollView>(null);
   const accountsY = useRef(0);
   const [collapsed, setCollapsed] = useState(false);
@@ -237,6 +249,7 @@ export function TodayScreen() {
           </View>
         )}
         {isToday ? null : <PastDateBanner selected={selected} onBack={backToToday} />}
+        {isToday ? <ReminderCard /> : null}
 
         {/* 2. Net worth */}
         <NetWorthCard

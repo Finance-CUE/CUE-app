@@ -172,6 +172,9 @@ export const useNudges = () =>
 export const useNudgePlan = (enabled = true) =>
   useQuery({ queryKey: ['money', 'nudge-plan'], queryFn: moneyApi.fetchNudgePlan, enabled });
 
+/** v1.4 P2: You › Notifications. */
+export const useInbox = () => useQuery({ queryKey: ['money', 'inbox'], queryFn: moneyApi.fetchInbox });
+
 /** retry: 0 so a timeout never silently double-posts; success refreshes all money data. */
 function useMoneyMutation<TVars, TData>(fn: (vars: TVars) => Promise<TData>) {
   const queryClient = useQueryClient();

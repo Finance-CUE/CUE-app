@@ -15,23 +15,39 @@ import { fetchExportLink } from '@/features/privacy/api';
 import { toErrorMessage } from '@/lib/api';
 import { versionLine } from '@/features/updates/version';
 import { Sparkline } from '../components/Sparkline';
-import { Card, ScreenHeader, ScreenScroll, SecondaryButton, useProfileAvatar } from '../components/ui';
+import { Card, ChipRow, ScreenHeader, ScreenScroll, SecondaryButton, useProfileAvatar } from '../components/ui';
 import { categoryLabel } from '../categories';
 import { startOfWeek, toISODate } from '../dates';
 import { usePrivacyStore, useRupees } from '../privacy';
 import { useNudgePlan, useNudges, useSaveNudges, useSpends, useToday, useTrend, useUpi } from '../hooks';
-import { notificationsBlocked } from '../notifications';
+import { askForNotifications, notificationsBlocked } from '../notifications';
+import { DEFAULT_REMINDER, REMINDER_OPTIONS, timeLabel } from '../reminders';
 import { DeleteAccountSheet } from '../sheets/DeleteAccountSheet';
 import { UpiSheet } from '../sheets/UpiSheet';
 import { weeklyReflection } from '../reflection';
 import type { Nudges, PlannedNudge } from '../types';
 
-const NUDGE_ROWS: { key: keyof Nudges; title: string; subtitle: string }[] = [
+/** v1.4 P2: one switch per class. "utility" is bills and Khata together. */
+type NudgeRow = 'log' | 'utility' | 'pre_spend' | 'patterns' | 'weekly';
+const NUDGE_ROWS: { key: NudgeRow; title: string; subtitle: string }[] = [
+  { key: 'log', title: 'Reminders to log', subtitle: 'Off' },
+  { key: 'utility', title: 'Bills and Khata', subtitle: 'Bills 3 days ahead and on the day, Khata due dates' },
   { key: 'pre_spend', title: 'Pre-spend pause', subtitle: 'Before unplanned spends' },
-  { key: 'patterns', title: 'Pattern nudges', subtitle: "Only when there's enough evidence" },
+  { key: 'patterns', title: 'Pattern nudges', subtitle: 'Spending, Goal Jars, streaks and payday, when there is evidence' },
   { key: 'weekly', title: 'Weekly reflection', subtitle: 'Sunday evenings' },
-  { key: 'khata', title: 'Khata reminders', subtitle: 'Due dates, and money open for a month' },
 ];
+
+function rowValue(n: Nudges, key: NudgeRow): boolean {
+  if (key === 'log') return Boolean(n.log && n.log_time);
+  if (key === 'utility') return (n.bills ?? true) && (n.khata ?? true);
+  return n[key];
+}
+
+function rowPatch(n: Nudges, key: NudgeRow, on: boolean): Partial<Nudges> {
+  if (key === 'log') return { log: on, log_time: n.log_time ?? DEFAULT_REMINDER };
+  if (key === 'utility') return { bills: on, khata: on };
+  return { [key]: on };
+}
 
 /** "Next: Tue, 7:45 pm" for the soonest planned nudge of these kinds, in device local time. */
 function nextLabel(plan: PlannedNudge[] | undefined, kinds: PlannedNudge['kind'][]): string | undefined {
@@ -93,37 +109,47 @@ export function YouScreen() {
   const spends = useSpends(toISODate(lastWeekStart), today).data;
   const trend = useTrend(today);
   const reflection = spends ? weeklyReflection(spends, now) : null;
-  const subtitles: Partial<Record<keyof Nudges, string | undefined>> = {
+  const subtitles: Partial<Record<NudgeRow, string | undefined>> = {
+    log:
+      nudges.data?.log && nudges.data.log_time
+        ? `Every day at ${timeLabel(nudges.data.log_time)}, unless you've logged`
+        : undefined,
     pre_spend: nextLabel(plan, ['pre_spend']),
-    patterns: nextLabel(plan, ['pattern', 'spike']),
+    patterns: nextLabel(plan, ['pattern', 'spending_up', 'milestone', 'streak', 'streak_broken', 'salary', 'large_purchase']),
     weekly:
       reflection && reflection.count > 0
         ? `${formatRupees(reflection.thisWeekPaise)} this week, ${formatRupees(reflection.lastWeekPaise)} last week${
             reflection.topCategory ? ` · ${categoryLabel(reflection.topCategory)}` : ''
           }`
         : undefined,
-    khata: nextLabel(plan, ['khata']),
+    utility: nextLabel(plan, ['khata', 'bill', 'subscription']),
   };
   const save = useSaveNudges();
   const blocked = useNotificationsBlocked();
   // Optimistic value for the switch being saved; cleared on settle so errors revert it.
-  const [pending, setPending] = useState<Partial<Nudges>>({});
+  const [pending, setPending] = useState<Partial<Record<NudgeRow, boolean>>>({});
 
   const name = user?.full_name?.trim() || 'there';
   const { avatarLetter } = useProfileAvatar();
   const primary = result.data?.primary;
   const taken = takenLabel(result.data?.computed_at ?? null);
 
-  const toggle = (key: keyof Nudges, value: boolean) => {
+  const saveNudges = (patch: Partial<Nudges>, row?: NudgeRow, value?: boolean) => {
     if (!nudges.data || save.isPending) return;
-    setPending({ [key]: value });
+    if (row) setPending({ [row]: value });
     save.mutate(
-      { ...nudges.data, [key]: value },
+      { ...nudges.data, ...patch },
       {
-        onError: () => Alert.alert('Could not save', 'Your nudge preference was not saved. Please try again.'),
+        onError: () => Alert.alert('Could not save', 'Your notification setting was not saved. Please try again.'),
         onSettled: () => setPending({}),
       },
     );
+  };
+  const toggle = async (key: NudgeRow, value: boolean) => {
+    if (!nudges.data) return;
+    // Asked in context: turning on a reminder is when the permission makes sense.
+    if (key === 'log' && value) await askForNotifications();
+    saveNudges(rowPatch(nudges.data, key, value), key, value);
   };
 
   return (
@@ -174,11 +200,11 @@ export function YouScreen() {
       <SecondaryButton label="Retake assessment" onPress={() => router.push('/assessment?retake=1')} />
 
       <Card>
-        <Text style={{ fontSize: 18, color: COLORS.text, marginBottom: 6, fontFamily: HEADING_FONT }}>Nudge preferences</Text>
+        <Text style={{ fontSize: 18, color: COLORS.text, marginBottom: 6, fontFamily: HEADING_FONT }}>Notifications</Text>
         {blocked ? (
           <View style={{ backgroundColor: COLORS.peachTint, borderRadius: 12, padding: 12, marginBottom: 6, gap: 6 }}>
             <Text style={{ fontFamily: FONT.medium, fontSize: 14, color: COLORS.text }}>
-              Notifications are off for CUE, so nudges and subscription reminders can't reach you.
+              Notifications are off for CUE, so reminders and nudges can't reach you.
             </Text>
             <TouchableOpacity accessibilityRole="button" onPress={() => Linking.openSettings()} hitSlop={8}>
               <Text style={{ fontFamily: FONT.semibold, fontSize: 14, color: theme.accentText }}>Open settings</Text>
@@ -186,21 +212,41 @@ export function YouScreen() {
           </View>
         ) : null}
         {NUDGE_ROWS.map((r) => (
-          <View key={r.key} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 10 }}>
-            <View style={{ flex: 1 }}>
-              <Text style={{ fontFamily: FONT.medium, fontSize: 15, color: COLORS.text }}>{r.title}</Text>
-              <Text style={{ fontFamily: FONT.regular, fontSize: 12, color: COLORS.muted }}>{subtitles[r.key] ?? r.subtitle}</Text>
+          <View key={r.key}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 10 }}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontFamily: FONT.medium, fontSize: 15, color: COLORS.text }}>{r.title}</Text>
+                <Text style={{ fontFamily: FONT.regular, fontSize: 12, color: COLORS.muted }}>{subtitles[r.key] ?? r.subtitle}</Text>
+              </View>
+              <Switch
+                value={pending[r.key] ?? (nudges.data ? rowValue(nudges.data, r.key) : r.key !== 'log')}
+                disabled={!nudges.data || save.isPending}
+                onValueChange={(v) => void toggle(r.key, v)}
+                thumbColor={COLORS.white}
+                trackColor={{ true: theme.accent, false: COLORS.track }}
+                ios_backgroundColor={COLORS.track}
+              />
             </View>
-            <Switch
-              value={pending[r.key] ?? nudges.data?.[r.key] ?? true}
-              disabled={!nudges.data || save.isPending}
-              onValueChange={(v) => toggle(r.key, v)}
-              thumbColor={COLORS.white}
-              trackColor={{ true: theme.accent, false: COLORS.track }}
-              ios_backgroundColor={COLORS.track}
-            />
+            {r.key === 'log' && nudges.data && rowValue(nudges.data, 'log') ? (
+              <View style={{ paddingBottom: 8 }}>
+                <ChipRow
+                  options={REMINDER_OPTIONS}
+                  value={nudges.data.log_time ?? DEFAULT_REMINDER}
+                  onChange={(t) => saveNudges({ log_time: t })}
+                />
+              </View>
+            ) : null}
           </View>
         ))}
+        <TouchableOpacity
+          accessibilityRole="button"
+          onPress={() => router.push('/notifications' as Href)}
+          hitSlop={8}
+          style={{ paddingTop: 10, minHeight: 44, justifyContent: 'center' }}>
+          <Text style={{ fontFamily: FONT.semibold, fontSize: 14, color: theme.accentText }}>
+            Notifications from the last 30 days ›
+          </Text>
+        </TouchableOpacity>
       </Card>
 
       <Card>
